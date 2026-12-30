@@ -10,16 +10,45 @@ function stopVideo() {
   v.removeAttribute('src');
   v.load();
 }
+// 仅本机演示站替换正片按钮的播放源。保留原文件、检索和导出所用的归属与规格。
+const localFeature = x => window.catalogPreviews && !localCatalog && x?.demo && x.kind === '正片';
+const unavailableSamples = new Set();
+function featureSample(x) {
+  if (!localFeature(x)) return null;
+  // 未能取得本片时只借用这两份已核实的样片，不逐部探测或预载视频。
+  return [x.node.show, nodes.tv_210757, nodes.tv_1396].find(w => w && !unavailableSamples.has(w.key) &&
+    (workVideoId(records['P_' + w.key]) || window.catalogExtraPreviews?.includes(w.key)));
+}
+function demoLabel(x) {
+  if (!localFeature(x)) return isDemoPreview(x) ? '5 秒演示' : '';
+  const sample = featureSample(x);
+  return !sample ? '暂无片段' : sample === x.node.show ? '作品片段' : '借用演示';
+}
+function previewTitle(x) {
+  if (!localFeature(x)) return '播放' + full(x.node) + '的' + x.kind + (localCatalog ? '' : ' · 5 秒演示');
+  const sample = featureSample(x);
+  if (!sample) return '本地片段暂时无法播放';
+  return sample === x.node.show
+    ? '播放《' + sample.name + '》的作品片段，未对应到具体集号'
+    : '借用《' + sample.name + '》的片段演示，非《' + x.node.show.name + '》正片';
+}
 // 预览与原件地址独立。内网模式只能播放数据包提供的相对路径。
 function vvSource(x) {
   if (x.bvid) return '';
+  if (localFeature(x)) {
+    const sample = featureSample(x);
+    return sample ? '/local-preview/' + encodeURIComponent(sample.key) + '.mp4' : '';
+  }
   if (!localCatalog) return './assets/clips/' + encodeURIComponent(x.previewId || x.id) + '.mp4';
   return typeof x.preview === 'string' && /^\.\/assets\/clips\/[A-Za-z0-9_-]+\.(mp4|webm)$/i.test(x.preview)
     ? x.preview
     : '';
 }
+// 公共样本中的模拟正片和预告片使用演示流。平台作品片段与内网预览另行播放。
+const isDemoPreview = (x) => !!x?.demo && !localCatalog && !workVideoId(x);
 // 原件的版本归属于同一集的同一种用途。演示流仅负责预览，勾选始终指向具体文件。
 function vvSpec(x) {
+  if (localFeature(x) && !x.sampleSpec) return '规格暂缺';
   if (!localCatalog && !x.sampleSpec) return '5 秒演示 · ' + (x.fmt || 'mp4').toUpperCase();
   const quality = x.quality;
   return [quality || '清晰度待核', x.edition, x.fmt?.toUpperCase()].filter(Boolean).join(' · ');
@@ -42,14 +71,14 @@ function vvVersionLink(film, compact = false) {
     return clarity ? '<span class="' + cl + '">' + esc(compact ? clarity : vvSpec(focus)) + '</span>' : '';
   const count =
     available.length && available.length !== files.length
-      ? '命中 ' + available.length + '/' + files.length + ' 版'
+      ? (st.searched ? '命中 ' : '当前可选 ') + available.length + '/' + files.length + ' 版'
       : label;
   const txt = compact ? [clarity, count].filter(Boolean).join(' · ') : '正片版本 · ' + count;
   return btn(
     'vvOpen:' + focus.id,
     esc(txt) + ic('ChevronDown', 14),
     cl,
-    '切换正片版本 · ' + full(film.node) + ' · ' + label,
+    '切换正片版本 · ' + full(film.node) + ' · ' + label + (isDemoPreview(film) ? ' · ' + demoLabel(film) : ''),
   );
 }
 function vvOptions(x) {
@@ -93,13 +122,16 @@ function vvInfo(x, src) {
     .join(ic('ChevronRight', 13));
   const sourceSpec = localCatalog || !!x.sampleSpec;
   const address = expAddress(x);
-  const sample = localCatalog
+  const sample = localFeature(x)
+    ? previewTitle(x) + '。' + (sourceSpec ? '以下为入库样例规格。' : '') +
+      (vvFamily(x).length > 1 ? '各版本共用同一段演示画面。' : '')
+    : localCatalog
     ? ''
     : sourceSpec
       ? vvFamily(x).length > 1
-        ? '各版本共用 5 秒低清预览，以下为原件规格。'
-        : '预览为 5 秒低清演示片，以下为原件规格。'
-      : '5 秒低清演示片 · 无声';
+        ? '各版本共用 5 秒演示画面，仅用于测试选版。以下为样例规格。'
+        : '播放的是 5 秒演示画面。以下为样例规格。'
+      : '5 秒演示画面 · 无声';
   const facts = [
     ['文件编号', x.id],
     ['用途', x.kind],
@@ -115,8 +147,8 @@ function vvInfo(x, src) {
     ...(address ? [[localCatalog ? 'TOS 地址' : 'TOS 地址（示例）', address]] : []),
     ['首播日期', n.date || '待补充'],
     ...(n.min ? [['本集时长', n.min + ' 分钟']] : []),
-    ...(!localCatalog ? [['演示片规格', '192 × 108 像素 · MP4']] : []),
-    ...(!sourceSpec && x.bytes ? [['演示片大小', fsz(x.bytes)]] : []),
+    ...(!localCatalog && !localFeature(x) ? [['演示片规格', '192 × 108 像素 · MP4']] : []),
+    ...(!sourceSpec && !localFeature(x) && x.bytes ? [['演示片大小', fsz(x.bytes)]] : []),
   ];
   const fields = facts
     .map(([a, b]) =>
@@ -126,12 +158,13 @@ function vvInfo(x, src) {
     )
     .join('');
   return (
-    head(x.kind + (src ? '预览' : '详情')) +
+    head(x.kind + (src ? (isDemoPreview(x) ? '演示' : '预览') : '详情')) +
     '<div class="mBody"><div class="location">' +
     links +
     '</div>' +
     vvOptions(x) +
-    (sample ? '<div class="sampleNote">' + sample + '</div>' : '') +
+    (localFeature(x) ? '' : localWorkLink(n)) +
+    (sample ? '<div class="sampleNote">' + esc(sample) + '</div>' : '') +
     '<dl>' +
     fields +
     '</dl><h3>' +
@@ -140,7 +173,7 @@ function vvInfo(x, src) {
     esc(n.desc || '暂无简介') +
     '</p></div><div class="mFoot">' +
     check(x, true) +
-    (localCatalog ? '' : vvDownload(x, src)) +
+    (localCatalog || localFeature(x) ? '' : vvDownload(x, src)) +
     '</div>'
   );
 }
@@ -156,8 +189,12 @@ function vvDownload(x, src) {
     '下载演示片</a>'
   );
 }
-function vvCounter(index, total) {
-  return [total > 1 ? nf(index + 1) + ' / ' + nf(total) : '', localCatalog ? '' : '5 秒低清演示 · 无声']
+function vvCounter(index, total, x) {
+  const sample = featureSample(x);
+  let caption = localCatalog ? '' : '5 秒低清演示 · 无声';
+  if (localFeature(x)) caption = !sample ? '暂无片段'
+    : sample === x.node.show ? '作品片段 · 未对应具体集号' : '借用演示 · 非本片';
+  return [total > 1 ? nf(index + 1) + ' / ' + nf(total) : '', caption]
     .filter(Boolean)
     .join('　');
 }
@@ -175,7 +212,7 @@ function vvSwitch(x) {
     previewPos = list.indexOf(x);
     modal.querySelector('.infoPane').innerHTML = vvInfo(x, v.getAttribute('src'));
     const counter = modal.querySelector('.counter');
-    if (counter) counter.textContent = vvCounter(previewPos, list.length);
+    if (counter) counter.textContent = vvCounter(previewPos, list.length, x);
     modal
       .querySelectorAll('.clipStage .arrow')
       .forEach(
@@ -194,7 +231,8 @@ function watch(x, queue = null) {
     list = queue || videoQueue(x),
     i = list.indexOf(x);
   const src = vvSource(x);
-  const counter = vvCounter(i, list.length);
+  const sample = featureSample(x);
+  const counter = vvCounter(i, list.length, x);
   const arrows =
     list.length > 1
       ? btn('clipPrev', ic('ChevronLeft', 24), 'arrow back', '上一条', i <= 0 ? 'disabled' : '') +
@@ -207,8 +245,8 @@ function watch(x, queue = null) {
         )
       : '';
   const content = src
-    ? '<video playsinline muted autoplay controls aria-label="' +
-      esc(full(n) + ' ' + x.kind + (localCatalog ? '预览' : '演示')) +
+    ? '<video playsinline preload="metadata" autoplay controls aria-label="' +
+      esc(sample ? previewTitle(x) : full(n) + ' ' + x.kind + (localCatalog ? '预览' : '演示')) +
       '"></video>'
     : vvUnavailable('此文件暂无预览');
   const stage =
@@ -223,10 +261,15 @@ function watch(x, queue = null) {
   previewPos = i;
   if (!src) return;
   const v = modal.querySelector('video');
-  v.defaultMuted = true;
-  v.muted = true;
+  v.defaultMuted = !sample;
+  v.muted = !sample;
   v.addEventListener('error', () => {
     if (!v.isConnected || !v.getAttribute('src')) return;
+    if (sample) {
+      unavailableSamples.add(sample.key);
+      // 正片版本可能已切换，沿用当前选择，不把演示来源写回资源。
+      return watch(previewQueue[previewPos], previewQueue);
+    }
     if (localCatalog) v.outerHTML = vvUnavailable('此文件的预览暂时无法播放');
     else $('.clipStage .counter').textContent = '当前浏览器无法播放，可下载演示片查看';
   });

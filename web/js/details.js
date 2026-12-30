@@ -91,7 +91,7 @@ function hero(n) {
   );
   return (
     '<div class="hero levelHero">' +
-    media(n.lv === 1 ? n.show.cover : n.cover || n.show.cover, 'scene', true) +
+    artTile(n, 'hero') +
     '<div class="shading"></div><div class="heroText"><div class="headline">' +
     levelHeading(n, heading) +
     '</div><div class="meta">' +
@@ -99,7 +99,7 @@ function hero(n) {
     '</div>' +
     levelIntro(n, intro) +
     '<div class="metaActions">' +
-    previewButton(n, 'heroInfo') +
+    (n.lv ? localWorkLink(n, 'heroInfo') : previewButton(n, 'heroInfo') || extraWorkLink(n,'heroInfo')) +
     onlineEntry(n) +
     info +
     pick +
@@ -290,7 +290,7 @@ function recordInfo(n) {
   }
   fields.push(['TMDB 评分', rating(n)], ['TMDB 编号', n.tmdb], ['IMDb 编号', n.imdb], ['TMDB 热度', a.热度]);
   const intro = n.desc
-    ? '<section class="fullSynopsis"><h3>' + kind + '简介</h3><p>' + esc(n.desc) + '</p></section>'
+    ? '<section class="fullSynopsis"><h3>' + kind + '简介' + (n.descLang === 'en-US' ? '（英文）' : '') + '</h3><p>' + esc(n.desc) + '</p></section>'
     : '';
   const imdb = textBlock('IMDb 条目信息', [
     ['标题', b.标题],

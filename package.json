@@ -4,7 +4,9 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "start": "node server/index.mjs",
     "dev": "node --watch server/index.mjs",
@@ -16,7 +18,11 @@
     "test:properties": "node tests/properties.mjs",
     "test:proofs": "node tests/proofs.mjs --bridge",
     "benchmark": "node tests/benchmark.mjs",
-    "check": "npm test && npm run test:properties && npm run build && npm run test:e2e && npm run test:batch && npm run test:clips"
+    "check": "npm test && npm run test:properties && npm run build && npm run test:e2e && npm run test:batch && npm run test:clips && npm run test:interaction",
+    "test:interaction": "node tests/cover-art.mjs && node tests/export-fields.mjs && node tests/playlist.mjs && node tests/public-demo.mjs",
+    "test:local": "node tests/local-features.mjs"
   },
-  "devDependencies": { "playwright": "1.62.1" }
+  "devDependencies": {
+    "playwright": "1.62.1"
+  }
 }

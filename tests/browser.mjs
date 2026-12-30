@@ -32,12 +32,64 @@ async function testSite(url, api) {
   };
   await first('#main .showCard').waitFor({timeout:35000});
   assert.equal(await page.evaluate(()=>window.catalogApi),api);
-  assert.equal(await page.locator('#main .showCard').count(),123);
-  assert.equal(await page.locator('#queryTerms .term').count(),0);
-  assert.doesNotMatch(await first('#side').innerText(),/新入库/);
-  await click('z:all');
-  assert.equal(await hits(),305);
+  const side=page.locator('#side');
+  const hiddenDirectory=async()=>{
+    assert.ok(await side.isHidden());
+    assert.equal(await side.textContent(),'');
+    assert.equal(await side.locator('*').count(),0,'未检索不应渲染隐藏的作品树');
+    assert.equal(await page.locator('[data-act="side"]:visible').count(),0);
+  };
+  const directory=async()=>{
+    assert.ok(await side.isVisible());
+    assert.doesNotMatch(await side.innerText(),/新入库|搜索张颂文|常用检索|常用搜索|查看完整目录/);
+    const rows=await side.locator('.treeRow[data-act^="go:"]').evaluateAll(list=>list
+      .filter(el=>/^go:(tv|movie)_\d+$/.test(el.dataset.act))
+      .map(el=>[el.dataset.act.slice(3), Number(el.querySelector('em').textContent.replaceAll(',',''))]));
+    assert.ok(rows.length>0 && rows.length<=24);
+    assert.ok(rows.every(([,count])=>count>0),'目录应排除零命中的作品');
+    return rows;
+  };
+  const exactDirectory=async()=>{
+    // Shared images can have several owners. Count each original once per work.
+    const expected=await page.evaluate(()=>{
+      const groups=new Map();
+      for (const key of resultKeys) {
+        const [id,node]=key.startsWith('[')?JSON.parse(key):[key,key];
+        const work=node.split('_').slice(0,2).join('_');
+        if (!groups.has(work)) groups.set(work,new Set());
+        groups.get(work).add(id);
+      }
+      return [...groups].map(([k,ids])=>[k,ids.size]);
+    });
+    assert.deepEqual((await directory()).sort(),expected.sort());
+  };
+  const pageKeys=()=>page.locator('#main .showCard .goShow').evaluateAll(cards=>cards.map(b=>b.dataset.act.slice(3)));
+  const pageTurn=(scope,action)=>first(scope+' [data-act="'+action+'"]:visible').click();
   const go=key=>first('#main [data-act="go:'+key+'"]').click();
+  const homeKeys=await pageKeys();
+  assert.equal(homeKeys.length,24);
+  assert.equal(await page.locator('#queryTerms .term').count(),0);
+  assert.doesNotMatch(await first('#main').innerText(),/新入库|命中|搜索张颂文|常用检索/);
+  await hiddenDirectory();
+  await go('tv_210757');
+  await hiddenDirectory();
+  await click('prev');
+  await click('kind:海报');
+  await hiddenDirectory();
+  await click('home');
+  await q.fill('张颂文');
+  await hiddenDirectory();
+  await q.press('Enter');
+  assert.equal(await hits(),305);
+  await exactDirectory();
+  await first('#clearQ').click();
+  await hiddenDirectory();
+  assert.deepEqual(await pageKeys(),homeKeys);
+  await click('prev');
+  await exactDirectory();
+  assert.equal(await hits(),305);
+  console.log(url,'✓ 首页、切换类型和浏览详情不生成目录，提交后显示匹配作品，清空和返回可恢复');
+
   await go('tv_210757');
   await go('tv_210757_1');
   const stills=page.locator('#main .singleEp img');
@@ -58,7 +110,8 @@ async function testSite(url, api) {
   assert.equal(await page.evaluate(()=>shownHits.filter(x=>x.kind==='剧照').length),0);
   assert.equal(await count(),0);
   assert.equal(requests.filter(x=>x.endsWith('.mp4')).length,0);
-  console.log(url,'✓ 剧照逐集对应、按需加载与整剧封面回退');
+  assert.equal(await first('.singleEp .coverCredit').innerText(),'本季封面');
+  console.log(url,'✓ 剧照逐集对应、按需加载与同季封面回退');
   await click('home');
   await q.click();
   await click('draftLookup:person');
@@ -79,11 +132,13 @@ async function testSite(url, api) {
     await click('kind:'+kind);
     const ids=await hitIds();
     assert.equal(ids.length,categories[kind],kind);
+    await exactDirectory();
     assert.ok(ids.every(id=>actorIds.has(id)),kind+'分类不能增加命中范围');
     const queries=kind==='海报'?['张颂文 海报','张颂文海报','张颂文+海报']:['张颂文 '+kind];
     for(const text of queries){
       await run(text);
       assert.deepEqual(await hitIds(),ids,text);
+      await exactDirectory();
       assert.equal(await page.locator('#main .related').count(),0);
     }
     await run('张颂文');
@@ -350,6 +405,7 @@ async function testSite(url, api) {
   assert.equal(await bulk.getAttribute('aria-checked'),'false');
   assert.match(await exportButton.innerText(),/导出命中\s*\(305\)/);
   assert.equal(await run('张颂文 唐人街探案 预告片'),0);
+  await hiddenDirectory();
   assert.ok(await exportButton.isDisabled());
   assert.equal(await page.locator('#main .related').count(),0);
   assert.equal(await run('张颂文 海报'),40);
@@ -375,7 +431,9 @@ async function testSite(url, api) {
   await run('唐人街探案 第1季');
   for(const no of [4,5,6,7,8])await first('#main [data-pick="tv_97317_1_'+no+'"]').click();
   assert.match(await exportButton.innerText(),/导出已选\s*\(15\)/);
-  await click('z:all');
+  await q.press('Control+a');
+  await q.fill('张颂文');
+  await q.press('Enter');
   assert.equal(await bulk.getAttribute('aria-checked'),'false');
   assert.match(await exportButton.innerText(),/导出命中\s*\(305\)/);
   await click('export');
@@ -389,6 +447,68 @@ async function testSite(url, api) {
   assert.equal(await bulk.getAttribute('aria-checked'),'false');
   assert.deepEqual(errors,[]);
   console.log(url,'✓ 按剧只选命中的客串集，确认后才扩大到全剧，可还原，零命中禁导出');
+  // A page limits rendering only. Selecting, deselecting and exporting still use the full scope.
+  await click('home');
+  await hiddenDirectory();
+  assert.match(await exportButton.innerText(),/导出全部\s*\(6,?607\)/);
+  await click('export');
+  assert.doesNotMatch(await first('#modal').innerText(),/命中/);
+  const full=await exportJson();
+  assert.equal(full.范围,'当前范围');
+  assertTotals(full,4321,2286,2320);
+  await page.keyboard.press('Escape');
+  await click('selHere');
+  await pageTurn('#main','worksNext');
+  await hiddenDirectory();
+  assert.equal((await pageKeys()).length,24);
+  assert.equal(await page.locator('#main .showCard [data-pick][aria-checked="true"]').count(),24);
+  assert.equal(await bulk.getAttribute('aria-checked'),'true');
+  await click('export');
+  const allPicked=await exportJson();
+  assert.equal(allPicked.范围,'本次已选');
+  assertTotals(allPicked,4321,2286,2320);
+  assert.deepEqual(allPicked.用途明细,full.用途明细);
+  await page.keyboard.press('Escape');
+  await click('selHere');
+  await pageTurn('#main','worksPrev');
+  assert.deepEqual(await pageKeys(),homeKeys);
+  assert.equal(await bulk.getAttribute('aria-checked'),'false');
+  await click('filter');
+  await first('#filters input[name="type"][value="预览片段"]').check();
+  await hiddenDirectory();
+  await first('#filters button[type="submit"]').click();
+  assert.equal(await hits(),100);
+  assert.equal((await directory()).length,24);
+  await click('mode:A');
+  const firstPage=await pageKeys();
+  assert.equal(firstPage.length,24);
+  assert.deepEqual((await directory()).map(([key])=>key),firstPage);
+  await first('#main .showCard [data-pick]').click();
+  await pageTurn('#side','worksNext');
+  const nextPage=await pageKeys();
+  assert.equal(nextPage.length,24);
+  assert.deepEqual((await directory()).map(([key])=>key),nextPage);
+  assert.equal(new Set([...firstPage,...nextPage]).size,48);
+  await go(nextPage[0]);
+  assert.deepEqual(await directory(),[[nextPage[0],1]]);
+  await click('prev');
+  assert.deepEqual(await pageKeys(),nextPage);
+  assert.deepEqual((await directory()).map(([key])=>key),nextPage);
+  assert.match(await exportButton.innerText(),/导出已选\s*\(1\)/);
+  await pageTurn('#main','worksPrev');
+  assert.deepEqual(await pageKeys(),firstPage);
+  assert.equal(await first('#main .showCard [data-pick]').getAttribute('aria-checked'),'true');
+  await click('selHere');
+  await click('export');
+  const previewPages=await exportJson();
+  assertTotals(previewPages,0,100,100);
+  assert.ok(previewPages.用途明细.every(x=>x.用途==='预览片段'));
+  await page.keyboard.press('Escape');
+  await click('selHere');
+  await click('home');
+  await hiddenDirectory();
+  assert.deepEqual(errors,[]);
+  console.log(url,'✓ 作品卡片和目录同步分页，跨页保留勾选，全选和全部导出不受首屏限制');
   await page.close();
 }
 

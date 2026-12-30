@@ -25,7 +25,16 @@ const {catalog,media,clips}=datasets;
 assert(!catalog.localCatalog && !catalog.internal && clips.every(x=>!x.previewSrc && !x.internal), 'Private catalogs must stay offline');
 const keys=new Set(catalog.nodes.map(n=>n.key));
 assert.equal(keys.size,catalog.nodes.length);
-assert(catalog.nodes.every(n=>!n.desc),'Public examples omit original plot descriptions');
+assert(catalog.nodes.every(n=>!n.desc),'Only the reviewed TMDB metadata may supply synopses');
+const tmdbIds = new Map(catalog.nodes.map(n=>[n.key, String(n.tmdb)]));
+for (const [key,level] of Object.entries(datasets.levels)) {
+  const o=level.tmdbOverview;
+  if (!o) continue;
+  assert.deepEqual(Object.keys(o).sort(),['id','lang','text']);
+  assert(Number.isSafeInteger(o.id) && tmdbIds.get(key)===String(o.id),'Wrong overview owner '+key);
+  assert(['zh-CN','en-US'].includes(o.lang) && typeof o.text==='string' && o.text.length<=3000);
+  assert(!/[:][/][/]|<script|eyJ[\w-]{20,}|[a-f0-9]{32,}/i.test(o.text),'Unexpected overview content '+key);
+}
 assert(catalog.files.every(f=>!f.rows&&!f.bytes&&keys.has(f.key)&&media.images[f.id]));
 const stills=new Set(catalog.files.filter(f=>f.kind==='剧照').map(f=>f.key+'/'+f.id));
 for(const n of catalog.nodes){
@@ -111,6 +120,14 @@ for(const path of allowed){
 for(const kind of ['images','clips'])for(const file of readdirSync('web/assets/'+kind)){
  assert(allowed.has('assets/'+kind+'/'+file),'Unreviewed asset '+file)
 }
+// Only the original, reviewed set of silent demonstrations may ship to Pages.
+// Reject even a local recording renamed to a valid demo filename.
+const demoHash=createHash('sha256');
+for (const path of [...allowed].filter(p=>p.endsWith('.mp4')).sort()) {
+  demoHash.update(path.split('/').at(-1)).update(files.get(path));
+}
+assert.equal(demoHash.digest('hex'),'04c08279f618ffaed05835ea722437616c47c119fa41275771a4f95b1319d511',
+  'Public demonstration videos changed. Keep original media outside the public build.');
 const bootstrap=text('js/bootstrap.js');
 const list=/const modules\s*=\s*\[([^\]]+)\];/.exec(bootstrap);
 const names=Array.from(list[1].matchAll(/['"]([a-z-]+)['"]/g),match=>match[1]);

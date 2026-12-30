@@ -53,6 +53,12 @@ const fits = (w, v, op) =>
 for (let n of DATA.nodes) {
   for (const field of ['date', 'name', 'alt', 'imdb', 'desc']) n[field] ??= '';
   for (const field of ['actors', 'guests', 'genres']) n[field] ??= [];
+  // Match by level and provider ID. Never fill an episode with a parent's description.
+  const overview = levelData[n.key]?.tmdbOverview;
+  if (!n.desc && overview && String(overview.id) === String(n.tmdb)) {
+    n.desc = overview.text;
+    n.descLang = overview.lang;
+  }
   if (levelData[n.key]?.IMDb编号) n.imdb = levelData[n.key].IMDb编号;
   const lv = n.key.split('_').length - 2,
     parent = lv ? nodes[n.key.slice(0, n.key.lastIndexOf('_'))] : null;
@@ -109,6 +115,9 @@ for (const n of DATA.nodes.slice().reverse()) {
 const clean = () => ({
   // 返回上一步可找回当时的勾选。重新检索从空白开始，累计清单另存。
   batch: new Set(),
+  searched: false,
+  workPage: 0,
+  expanded: new Set(),
   qualities: [],
   editions: [],
   types: [],
@@ -146,7 +155,6 @@ const st = {
   ...clean(),
   node: null,
   mode: 'A',
-  expanded: new Set(),
   picked: new Set(),
   history: [],
 };

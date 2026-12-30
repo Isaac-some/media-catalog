@@ -73,8 +73,7 @@ function collectionLinks(n) {
       btn('jump:' + w.key, esc(w.name), 'textBtn', '查看《' + w.name + '》全部资源')).join('') + '</div>';
 }
 
-// A selectable work sample uses a public embed for viewing only. Its export
-// always points to the simulated asset and never to the platform or player.
+// Local clips and platform embeds are for viewing only. Export the simulated TOS address.
 function workVideoId(x) {
   return !localCatalog && x?.kind === '预览片段' && /^BV[a-zA-Z0-9]{10}$/.test(x.bvid) ? x.bvid : '';
 }
@@ -82,20 +81,50 @@ function previewButton(n, style, text = '预览片段') {
   const x = n?.lv === 0 && n.direct.find(workVideoId);
   if (!x) return '';
   return btn('watch:' + x.id, ic('Play', 16) + '<span>' + esc(text) + '</span>', style + ' workPlay',
-    '在线播放《' + n.name + '》的预览片段', 'aria-haspopup="dialog"');
+    '播放《' + n.name + '》的预览片段', 'aria-haspopup="dialog"');
 }
 function openWorkVideo(x) {
   const id = workVideoId(x);
   if (!id) return;
   const frame = 'https://player.bilibili.com/player.html?bvid=' + id + '&autoplay=1&muted=1&t=4&danmaku=0';
   const title = x.node.name + ' · 预览片段';
+  const local = window.catalogPreviews;
+  const player = local
+    ? '<video controls autoplay playsinline preload="metadata" style="width:100%;height:100%" aria-label="' + esc(title) + '"></video>'
+    : '<iframe title="' + esc(title) + '" src="' + esc(frame) + '" referrerpolicy="strict-origin-when-cross-origin" ' +
+      'allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe>';
   openPanel('onlinePanel workViewer', head(title) +
-    '<div class="onlineStage"><div class="onlineFrame"><iframe title="' + esc(title) +
-    '" src="' + esc(frame) + '" referrerpolicy="strict-origin-when-cross-origin" ' +
-    'allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe></div>' +
-    '<div class="onlineCaption"><div>若未自动播放，请点击画面中的播放键。 <a data-online-source href="https://www.bilibili.com/video/' +
+    '<div class="onlineStage"><div class="onlineFrame">' + player + '</div>' +
+    '<div class="onlineCaption"><div>' + (local ? '本地片段 · 保留原声' : '若未自动播放，请点击画面中的播放键。') +
+    ' <a data-online-source href="https://www.bilibili.com/video/' +
     id + '/" target="_blank" rel="noopener noreferrer">在哔哩哔哩打开 ↗</a></div>' +
     onlineEntry(x.node, 'soft') + '</div></div>' +
     '<div class="mFoot"><div><b>预览片段 · MP4 · 模拟入库</b><p>示例 TOS 地址　' +
     esc(x.tos) + '</p></div>' + check(x, true) + '</div>');
+  if (local) {
+    const video = modal.querySelector('video');
+    video.onerror = () => {
+      video.outerHTML = '<p role="status">本地片段暂时无法播放，可通过下方链接查看原视频。</p>';
+    };
+    video.src = '/local-preview/' + encodeURIComponent(x.key) + '.mp4';
+  }
+}
+
+// 补片仅有作品归属，不能替代任一集或写入正片库存。
+function extraWorkLink(w, style) {
+  if (!window.catalogExtraPreviews?.includes(w.key)) return '';
+  return btn('localExtra:' + w.key, ic('Play',16) + '作品实片', style, '预览《' + w.name + '》的作品片段');
+}
+function localWorkLink(n, style = 'textBtn') {
+  if (!window.catalogPreviews) return '';
+  return previewButton(n.show, style, '作品实片') || extraWorkLink(n.show, style);
+}
+function openExtraVideo(w) {
+  if (!window.catalogExtraPreviews?.includes(w?.key)) return;
+  openPanel('onlinePanel workViewer', head(w.name + ' · 作品实片') +
+    '<div class="onlineStage"><div class="onlineFrame"><video controls autoplay playsinline preload="metadata" style="width:100%;height:100%"></video></div>' +
+    '<div class="onlineCaption">供核对作品，未标注具体集号，不计入正片库存。</div></div>');
+  const v = modal.querySelector('video');
+  v.onerror = () => { v.outerHTML = '<p role="status">暂时无法播放本地片段。</p>'; };
+  v.src = '/local-preview/' + encodeURIComponent(w.key) + '.mp4';
 }

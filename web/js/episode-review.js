@@ -27,7 +27,7 @@ function episodeCredit(n) {
         'credits:' + n.key,
         ic('Users', 15) + '<span>' + evidence.join('　') + '</span>' + ic('ChevronRight', 14),
         'epEvidence',
-        '查看本集名单与检索依据，名单不代表画面中出现了该演员',
+        st.searched ? '查看本集名单与检索依据，名单不代表画面中出现了该演员' : '查看本集演员与客串名单',
       )
     : '';
 }
@@ -44,7 +44,7 @@ function episodeIdentity(n, entries) {
   if (director) meta.push('导演 ' + director);
   const playable = entries.map((r) => r.file).filter(canPlay);
   const lead = mainFilm(playable) || trailer(playable) || playable[0];
-  const art = n.cover || !lead ? artTile(n) : media(lead.id) || artTile(n);
+  const art = n.cover || !lead || localFeature(lead) ? artTile(n) : media(lead.id) || artTile(n);
   const thumb = lead
     ? btn(
         'watch:' + lead.id,
@@ -53,10 +53,10 @@ function episodeIdentity(n, entries) {
           ic('Play', 19) +
           '</span><small>' +
           esc([lead.kind, lead.quality].filter(Boolean).join(' ')) +
-          (localCatalog ? '预览' : ' · 5 秒演示') +
+          (isDemoPreview(lead) ? ' · ' + demoLabel(lead) : '预览') +
           '</small>',
         'reviewPlay',
-        '预览' + full(n) + ' ' + vvSpec(lead),
+        localFeature(lead) ? previewTitle(lead) : (isDemoPreview(lead) ? '播放演示 ' : '预览 ') + full(n) + ' ' + vvSpec(lead),
       )
     : art;
   return (
@@ -72,6 +72,7 @@ function episodeIdentity(n, entries) {
     '</div>' +
     levelIntro(n, n.desc) +
     episodeCredit(n) +
+    localWorkLink(n) +
     '</div></section>'
   );
 }
@@ -94,16 +95,19 @@ function fileAction(file, n, kind) {
 function videoLine(file, n, usage) {
   const onlyDemo = !localCatalog && !file.sampleSpec;
   const specs = onlyDemo
-    ? ['5 秒演示片']
+    ? [localFeature(file) ? '规格暂缺' : '5 秒演示片']
     : [file.quality, file.edition, file.fmt?.toUpperCase()].filter(Boolean);
-  const note = st.episodeAll && shownHits.includes(file) ? '<small class="reviewMatch">命中</small>' : '';
+  const note = st.episodeAll && shownHits.includes(file)
+    ? '<small class="reviewMatch">' + (st.searched ? '命中' : '当前分类') + '</small>' : '';
   const meta = [
     !onlyDemo && file.w && file.h && spec(file) + ' px',
     !onlyDemo && file.bytes && fsz(file.bytes),
     file.id,
   ].filter(Boolean);
+  const previewLabel = localFeature(file) ? demoLabel(file) : isDemoPreview(file) ? '播放演示' : '预览';
   const preview = canPlay(file)
-    ? btn('watch:' + file.id, ic('CirclePlay', 16) + '预览', 'textBtn', '预览 ' + file.id)
+    ? btn('watch:' + file.id, ic('CirclePlay', 16) + previewLabel, 'textBtn',
+        (localFeature(file) ? previewTitle(file) : previewLabel) + ' ' + file.id)
     : '<span class="noPreview">无预览</span>';
   return (
     '<div class="resourceLine" data-asset="' +
@@ -138,7 +142,7 @@ function episodePanel(n) {
     entries.some(({ file, uses }) => file.uses.filter((u) => u.node === n).length > uses.length);
   const title = inventory
     ? '<div class="reviewScope" role="group" aria-label="本集展示范围">' +
-      btn('epScope:hits', '检索命中 <b>' + hits + '</b>', '', '', 'aria-pressed="' + !st.episodeAll + '"') +
+      btn('epScope:hits', (st.searched ? '检索命中' : '当前分类') + ' <b>' + hits + '</b>', '', '', 'aria-pressed="' + !st.episodeAll + '"') +
       btn('epScope:all', '本集全部 <b>' + total + '</b>', '', '', 'aria-pressed="' + st.episodeAll + '"') +
       '</div>'
     : '<h2>本集资源 <small>' + total + ' 项</small></h2>';
@@ -151,8 +155,9 @@ function episodePanel(n) {
     btn('export', ic('Download', 15) + '导出已选', 'filterBtn selDownload', '', 'disabled');
   let content = '';
   if (st.episodeAll)
-    content +=
-      '<p class="scopeNotice">正在查看本集全部资料和文件，包含检索条件外的内容。未勾选时只导出检索命中。</p>';
+    content += st.searched
+      ? '<p class="scopeNotice">正在查看本集全部资料和文件，包含检索条件外的内容。未勾选时只导出检索命中。</p>'
+      : '<p class="scopeNotice">正在查看本集全部资料和文件。未勾选时只导出原分类的内容。</p>';
   if (videos.length) {
     const lines = videos
       .flatMap(({ file, uses }) => uses.map((usage) => ({ file, usage })))
@@ -257,7 +262,7 @@ function episodeConfirm(n) {
       ' ' +
       selTotals(pending).count +
       ' 项。' +
-      (outside ? '<strong>其中 ' + outside + ' 项在检索结果之外。</strong>' : '') +
+      (outside ? '<strong>其中 ' + outside + (st.searched ? ' 项在检索结果之外。' : ' 项在当前分类之外。') + '</strong>' : '') +
       '</p></div><div class="mFoot">' +
       btn('close', '取消', 'soft') +
       btn('epApply:' + n.key, '确认' + action, 'primary') +

@@ -58,6 +58,7 @@ function init() {
       case 'inventory':
         save();
         st.inventory = !st.inventory;
+        st.workPage = 0;
         st.limit = 36;
         return render();
       case 'path':
@@ -77,6 +78,8 @@ function init() {
         return filmCsv();
       case 'castPicker':
         return castPicker();
+      case 'localExtra':
+        return openExtraVideo(n);
       case 'online':
         return openOnline(n, el.dataset.onlineKey);
       case 'shelf':
@@ -125,8 +128,10 @@ function init() {
       }
       case 'kind':
         return selectKind(p);
-      case 'videoHub':
-        return search('MP4');
+      case 'worksNext':
+      case 'worksPrev':
+        st.workPage += a === 'worksNext' ? 1 : -1;
+        return render();
 
       case 'vvSwitch':
         return vvSwitch(x);
@@ -167,9 +172,7 @@ function init() {
         break;
       }
       case 'clear':
-        save();
-        Object.assign(st, clean());
-        break;
+        return search('', 'blank');
       case 'filter':
         return filters();
       case 'detail':

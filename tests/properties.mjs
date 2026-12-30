@@ -68,7 +68,20 @@ async function checkCatalog(seed) {
   const files = [...DATA.files,...CLIP_INFO];
   const keyOf = k => k.split('_').slice(0,2).join('_');
   const hitIds = s => scopeMatches(s.node, s).map(x => x.id);
-  const cardKeys = () => [...document.querySelectorAll('.showCard .goShow')].map(el => el.dataset.act.slice(3));
+  const cardKeys = () => {
+    const keys=[];
+    // Bound the walk so a broken next-page control fails instead of looping.
+    for (let offset=0;offset<roots.length;offset+=24) {
+      const cards=[...document.querySelectorAll('#main .showCard .goShow')];
+      expect(cards.length>0 && cards.length<=24,'shelf page size',[offset,cards.length]);
+      expect(!document.querySelector('#side').childElementCount,'no shelf tree',offset);
+      keys.push(...cards.map(el=>el.dataset.act.slice(3)));
+      const next=document.querySelector('#main [data-act="worksNext"]:enabled');
+      if (!next) break;
+      next.click();
+    }
+    return keys;
+  };
 
   // Neither shared artwork nor the old entry link may change the scope of a shelf.
   const roots = DATA.nodes.filter(n => n.key.split('_').length === 2);
@@ -113,7 +126,9 @@ async function checkCatalog(seed) {
     const own = e.direct.filter(x=>x.kind==='剧照').map(x=>x.id);
     const tile = artTile(e);
     expect(!e.cover || own.includes(e.cover), 'episode still belongs to episode',e.key,e.cover);
-    expect(!tile.includes(' src=') && (e.cover || !e.show.cover || tile.includes('整剧封面')),
+    const seasonArt=e.parent.direct.some(f=>['海报','背景图'].includes(f.kind) && IMAGES[f.id]);
+    const credit=seasonArt?'本季封面':e.show.cover?'整剧封面':'暂无封面';
+    expect(!tile.includes(' src=') && (e.cover || tile.includes(credit)),
       'lazy thumbnail and marked fallback',e.key);
   }
   expect(!document.querySelector('video,iframe,input[webkitdirectory]'), 'no directory or player on browse');
@@ -364,6 +379,8 @@ async function checkOffline(page,base) {
   });
   await page.goto(base);
   await page.locator('.showCard').first().waitFor();
+  assert.ok(await page.locator('#side').isHidden());
+  assert.equal(await page.locator('#side').textContent(),'');
   const checked = await page.evaluate(()=>{
     const identities = fullCast.map(person=>{
       const state=asView(vfPlan([{key:'person',text:person.name,identity:String(person.id)}]),'');
@@ -383,4 +400,28 @@ async function checkOffline(page,base) {
     for (const value of sources.slice(1,-1)) assert.ok(!output.includes(value),value);
   }
   console.log('✓ offline identity, unverified episode count and address isolation');
+
+  // Test the rendering boundary, not network throughput or production-scale ingestion.
+  const size=10000;
+  data.catalog.nodes=Array.from({length:size},(_,i)=>({
+    key:'movie_'+(i+1),name:'样本电影'+i,mediaType:'movie',date:(2020+i%4)+'-01-01',
+  }));
+  data.clips=[];
+  await page.goto(base);
+  const cards=page.locator('#main .showCard');
+  await cards.first().waitFor();
+  assert.equal(await cards.count(),24);
+  assert.ok(await page.locator('#side').isHidden());
+  assert.equal(await page.locator('#side *').count(),0);
+  assert.equal(await page.evaluate(()=>resultScope().total),size);
+  const q=page.locator('#q');
+  await q.fill('2020年');
+  await q.press('Enter');
+  const rows=page.locator('#side .treeRow[data-act^="go:movie_"]');
+  assert.equal(await rows.count(),24);
+  assert.equal(await cards.count(),24);
+  await page.locator('#main [data-act="selHere"]').click();
+  const selected=await page.evaluate(()=>[...st.batch].sort());
+  assert.deepEqual(selected,data.catalog.nodes.filter(n=>n.date.startsWith('2020')).map(n=>n.key).sort());
+  console.log('✓ 10,000 synthetic titles, 24 per page, all 2,500 matching titles selected');
 }

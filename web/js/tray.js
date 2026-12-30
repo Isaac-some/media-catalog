@@ -132,18 +132,19 @@ let exportDraft;
 function resultExport() {
   const { keys, selected } = resultScope();
   if (!keys.size) return;
-  startExport(keys, selected ? '本次已选' : '命中清单', false);
+  startExport(keys, selected ? '本次已选' : st.searched ? '命中清单' : '当前范围', false);
 }
 function tray() {
   startExport(st.picked, resultSelection().size < st.picked.size ? '累计清单' : '已选清单', true);
 }
-function startExport(keys, scope, cumulative) {
+function startExport(keys, scope, cumulative, fields = fldSaved) {
   selOpened.clear();
   exportDraft = {
     base: new Set(keys),
     keys: new Set(keys),
     scope,
     cumulative,
+    fields,
     expanded: new Map(),
     pending: '',
   };
@@ -175,7 +176,7 @@ function scopePrompt(n, selected) {
       nf(after.docs - before.docs) +
       ' 条资料和 ' +
       nf(after.files - before.files) +
-      ' 份文件。仅对本次导出生效，其他作品保持原范围。</p>' +
+      ' 份文件。只扩大这部作品的导出范围，不会自动勾选新字段。</p>' +
       '<div>' +
       btn('selCancel', '取消', 'soft') +
       btn('selConfirm:' + n.key, '确认扩大', 'primary') +
@@ -196,6 +197,8 @@ function drawExport(pos = 0) {
   const { keys, scope, cumulative, base, pending } = exportDraft;
   const d = selectedData(keys, scope + (exportDraft.expanded.size ? '（含手动扩大的剧目）' : '')),
     lineCount = d.uses.length + d.docs.length;
+  // 范围变窄时去掉不再适用的列。扩大时即便有了视频，也不能从上次导出补选地址。
+  d.fields = exportDraft.fields = new Set(fldChosen(d, exportDraft.fields));
   expOpen = d;
   const entries = works.filter((w) => selCount(selBranch(w), base));
   if (actorMode()) actorSort(entries);
@@ -205,8 +208,10 @@ function drawExport(pos = 0) {
       head(scope) +
         '<div class="mBody"><div class="empty">' +
         ic('ListChecks', 34) +
-        '<h2>还未选择内容</h2><p>需要全部命中时，直接在结果页点「导出命中」。只需要其中几项时，勾选后点「导出已选」。</p>' +
-        btn('close', '返回结果', 'primary') +
+        '<h2>还未选择内容</h2><p>' +
+        (st.searched ? '需要全部命中时，直接在结果页点「导出命中」。' : '需要当前范围的全部内容时，直接点「导出全部」。') +
+        '只需要其中几项时，勾选后点「导出已选」。</p>' +
+        btn('close', st.searched ? '返回结果' : '继续浏览', 'primary') +
         '</div></div>',
     );
     return;
@@ -228,9 +233,11 @@ function drawExport(pos = 0) {
       ? '这里汇总历次勾选。'
       : scope === '命中清单'
         ? '结果页未勾选，默认导出当前范围的全部命中。'
-        : '仅导出本次在当前范围勾选的项目。') +
+        : scope === '当前范围'
+          ? '未勾选，默认导出当前范围的所有资料和素材，包含其他页的内容。'
+          : '仅导出本次在当前范围勾选的项目。') +
     '点作品名查看明细。' +
-    (entries.some(w => draftBranch(w).length < selBranch(w).length) ? '只有确认扩大范围后，才会带出未命中的资料和文件。' : '') +
+    (entries.some(w => draftBranch(w).length < selBranch(w).length) ? '只有确认扩大范围后，才会带出清单以外的资料和文件。' : '') +
     (entries.some(w => w.onlineVideos?.length) ? '预览片段可导出示例地址。「更多视频」中的链接仅供观看。' : '') + '</p>';
   let alert = '';
   if (cumulative) {
@@ -242,7 +249,7 @@ function drawExport(pos = 0) {
         ic('Info', 15) +
         '<span>含当前勾选以外的 ' +
         nf(selTotals(outside).count) +
-        ' 项。只需要本次结果时，请从结果页导出。</span></div>';
+        ' 项。只需要当前范围时，请返回原页面导出。</span></div>';
   }
   const count =
     '<div class="selTotal"><b>CSV 共 ' +
@@ -317,7 +324,7 @@ function selectionAction(a, p) {
       on = selState(keys, st.batch) !== 'true';
     selChange(keys, on);
     pickStatus();
-    selToast((on ? '已选中' : '已取消') + '当前命中 ' + nf(selTotals(keys).count) + ' 条');
+    selToast((on ? '已选中' : '已取消') + (st.searched ? '当前命中 ' : '当前范围内的 ') + nf(selTotals(keys).count) + ' 条');
     return;
   }
   if (a === 'expCsv' || a === 'expJson') {
@@ -341,7 +348,7 @@ function selectionAction(a, p) {
     st.picked.clear();
     for (const batch of selectionBatches()) batch.clear();
     return tray();
-  } else if (a === 'selReset') return startExport(d.base, d.scope, d.cumulative);
+  } else if (a === 'selReset') return startExport(d.base, d.scope, d.cumulative, d.fields);
   else if (a === 'selExpand') d.pending = p;
   else if (a === 'selCancel') d.pending = '';
   else if (a === 'selConfirm' && p === d.pending) {

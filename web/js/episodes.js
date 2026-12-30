@@ -69,6 +69,7 @@ function selectKind(k) {
   st.type = '全部';
   st.types = [];
   st.tab = k;
+  st.workPage = 0;
   st.autoLevel = false;
   st.limit = k === '集' ? 60 : 36;
   if (vids.includes(k) && !st.direct && st.node?.lv !== 2) st.mode = 'B';
@@ -79,12 +80,12 @@ function videoButton(x, style = '', txt = '') {
   if (!x) return '';
   if (workVideoId(x)) return previewButton(x.node, 'watchLink ' + style, txt || x.kind);
   if (!canPlay(x)) return btn('watch:' + x.id, esc(x.kind) + '资料', 'textBtn', '未附预览，查看文件资料');
-  const text = txt || x.kind;
+  const text = (txt || x.kind) + (isDemoPreview(x) ? '演示' : '');
   return btn(
     'watch:' + x.id,
     ic('CirclePlay', 16) + esc(text),
     'watchLink ' + style,
-    '播放' + full(x.node) + '的' + x.kind + (localCatalog ? '' : ' · 5 秒演示'),
+    previewTitle(x),
   );
 }
 function overFilm(x) {
@@ -93,11 +94,12 @@ function overFilm(x) {
         'watch:' + x.id,
         ic('Play', 16) +
           '<span>' +
-          (x.node.lv === 2 ? '第 ' + x.node.num + ' 集' : '全剧') +
-          x.kind +
+          (localFeature(x) ? '正片 · ' + demoLabel(x)
+            : (x.node.lv === 2 ? '第 ' + x.node.num + ' 集' : '全剧') +
+              x.kind + (isDemoPreview(x) ? '演示' : '')) +
           '</span>',
         'coverPlay',
-        '播放' + full(x.node) + '的' + x.kind + (localCatalog ? '' : ' · 5 秒演示'),
+        previewTitle(x),
       )
     : '';
 }
@@ -110,9 +112,9 @@ function matchingChildren(n, hits = shownHits) {
 function seasonCount(n, count) {
   const expected = verTotals[n.show.key]?.[n.num];
   const fullSeason = (expected === n.children.length ? '全季 ' : '已收录 ') + n.children.length + ' 集';
-  if (st.inventory && count === n.children.length) return fullSeason;
+  if ((!st.searched || st.inventory) && count === n.children.length) return fullSeason;
   if (!count) return (kindFor(st) === '季' ? '本季资料' : '本季直属素材') + ' · ' + fullSeason;
-  return '命中 ' + count + ' 集 / ' + fullSeason;
+  return (st.searched ? '命中 ' : '涉及 ') + count + ' 集 / ' + fullSeason;
 }
 function seasonCard(n) {
   const a = hitIn(n),
@@ -157,20 +159,21 @@ function demoCard(x) {
     '<article class="asset filmCard"><div class="photo wide">' +
     btn(
       'watch:' + x.id,
-      (media(x.id) || '<span class="noStill">' + ic('Video', 22) + '<small>暂无缩略图</small></span>') +
+      (localFeature(x) ? artTile(n) : media(x.id) || '<span class="noStill">' + ic('Video', 22) + '<small>暂无缩略图</small></span>') +
         (canPlay(x) ? '<span class="film">' + ic('Play', 18) + '</span>' : '') +
         '<span class="badge">' +
         esc(x.kind) +
-        (workVideoId(x) ? '' : localCatalog ? (canPlay(x) ? '' : ' · 无预览') : ' · 0:05') +
+        (localFeature(x) ? ' · ' + demoLabel(x) : isDemoPreview(x) ? '演示 · 0:05' : canPlay(x) ? '' : ' · 无预览') +
         '</span>',
       'openAsset',
-      (canPlay(x) ? '播放 ' : '查看文件 ') + full(n) + ' ' + x.kind,
+      localFeature(x) ? previewTitle(x) :
+        (canPlay(x) ? '播放 ' : '查看文件 ') + full(n) + ' ' + x.kind + (isDemoPreview(x) ? '演示' : ''),
     ) +
     check(x) +
     '</div>' +
     btn('watch:' + x.id, '<b>' + esc(n.show.name) + (workVideoId(x) ? '' : ' · ' + shotLabel(x)) + '</b>', 'assetText') +
     '<div class="subline">' +
-    esc(workVideoId(x) ? '哔哩哔哩' : x.kind === '正片' ? vvSpec(x) : n.lv === 2 ? n.name : x.kind) +
+    esc(workVideoId(x) ? (window.catalogPreviews ? '本地实片 · 8 秒' : '哔哩哔哩') : x.kind === '正片' ? vvSpec(x) : n.lv === 2 ? n.name : x.kind) +
     ' · ' +
     esc(x.id) +
     '</div></article>'
@@ -202,7 +205,7 @@ function episodeTile(n, withPath = false) {
     n.key +
     '"><div class="photo wide">' +
     pic +
-    (!localCatalog && first ? '<span class="length">0:05</span>' : '') +
+    (isDemoPreview(first) ? '<span class="length">' + (localFeature(first) ? demoLabel(first) : '演示 0:05') + '</span>' : '') +
     vvVersionLink(film, true) +
     check(n) +
     '</div>' +
@@ -225,9 +228,14 @@ function episodeTile(n, withPath = false) {
 function episodeGroups() {
   const ordered = new Map(),
     list = shownHits.filter((x) => x.isNode && x.lv === 2);
-  const byShow = uniq(list.map((n) => n.show));
+  const episodes = new Map();
+  for (const e of list) {
+    if (!episodes.has(e.show)) episodes.set(e.show, []);
+    episodes.get(e.show).push(e);
+  }
+  const byShow = [...episodes.keys()];
   if (actorMode()) actorSort(byShow);
-  const orderedList = byShow.flatMap((w) => list.filter((n) => n.show === w)).slice(0, st.limit);
+  const orderedList = byShow.slice(0, st.limit).flatMap(w => episodes.get(w)).slice(0, st.limit);
   for (const e of orderedList) {
     if (!ordered.has(e.parent)) ordered.set(e.parent, []);
     ordered.get(e.parent).push(e);
@@ -260,7 +268,8 @@ function mediaTable() {
           '<tr><td>' +
           btn(
             jump(x) + x.id,
-            media(poster(x)) + '<span>' + esc(x.isNode ? label(x) : x.id) + '</span>',
+            media(localFeature(x) ? x.node.cover || x.node.show.cover : poster(x)) +
+              '<span>' + esc(x.isNode ? label(x) : x.id) + '</span>',
             'fileCell',
           ) +
           '</td><td>' +
@@ -275,7 +284,7 @@ function mediaTable() {
               ? esc(vvSpec(x))
               : spec(x) + (x.demo && !localCatalog ? ' · 5 秒' : '')) +
           '</td><td>' +
-          esc(x.source || '资料') +
+          esc(localFeature(x) && !x.sampleSpec ? '演示样本' : x.source || '资料') +
           '</td><td>' +
           '<div class="cellActions">' +
           (x.demo ? videoButton(x, '', '播放') : x.lv === 2 ? epOptions(x) : '') +
@@ -292,13 +301,12 @@ function mediaTable() {
 function layout() {
   const n = st.node;
   if (n?.lv === 2) return episodePanel(n);
-  const matched = matchingChildren(n);
-  if (!n && actorMode()) actorSort(matched);
+  const matched = n ? matchingChildren(n) : resultWorks;
   const toggles =
     '<div class="switch">' +
     [
       ['A', 'GalleryVerticalEnd', '分层聚合'],
-      ['B', 'LayoutGrid', '命中平铺'],
+      ['B', 'LayoutGrid', st.searched ? '命中平铺' : '平铺浏览'],
       ['C', 'List', '明细列表'],
     ]
       .map(([v, i, t]) =>
@@ -318,7 +326,7 @@ function layout() {
   const missing = epTab ? shownHits.filter((e) => !mainFilm(episodeClips(e).filter(canPlay))).length : 0;
   const scopeText =
     epTab && count
-      ? count - missing + ' 集可播放正片' + (missing ? '，' + missing + ' 集暂无正片预览' : '')
+      ? count - missing + (localCatalog ? ' 集可播放正片' : ' 集可播放正片演示') + (missing ? '，' + missing + ' 集暂无正片预览' : '')
       : '';
   const actions =
     btn('filter', ic('SlidersHorizontal', 16) + '筛选', 'filterBtn') +
@@ -346,6 +354,7 @@ function layout() {
   return (
     tags() +
     top +
+    (n?.lv === 0 ? relatedCast() : '') +
     scopeContext(n) +
     mediaTabs() +
     '<div class="toolbar">' +

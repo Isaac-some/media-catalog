@@ -121,23 +121,25 @@ function fldHints() {
     if (current.parentElement.matches(':hover') || current.matches(':focus-visible')) show(current);
     else hide();
   };
+  return hide;
 }
 let fldSaved = new Set(),
   fldDraft,
   fldListPosition = 0;
 function fieldLabel(d, name) {
-  if (!Array.from(d.nodes.values()).some(isMovie)) return name;
-  return ({剧名:'作品名', 剧演员表:'作品演员表', 首播日期:'首播或上映日期'})[name] || name;
+  const label = ({剧名:'作品名', 剧演员表:'作品演员表', 首播日期:'首播或上映日期'})[name];
+  return label && Array.from(d.nodes.values()).some(isMovie) ? label : name;
 }
 function fldOptions(d) {
   const movies = Array.from(d.nodes.values()).some(isMovie);
   const address = d.uses.some(expAddress);
+  const edition = d.uses.some((u) => u.edition);
   return fldGroups.map(([group, names]) => [
     group,
-    names.filter((k) => (movies || !(k in movieFields)) && (address || k !== 'TOS 地址') && (k !== '特殊格式' || d.uses.some((u) => u.edition))),
+    names.filter((k) => (movies || !(k in movieFields)) && (address || k !== 'TOS 地址') && (edition || k !== '特殊格式')),
   ]);
 }
-function fldChosen(d, settings = fldSaved) {
+function fldChosen(d, settings = d.fields ?? fldSaved) {
   return fldOptions(d)
     .flatMap((g) => g[1])
     .filter((k) => settings.has(k));
@@ -157,45 +159,79 @@ function fieldLauncher(d) {
     'fldLauncher',
   );
 }
+// 搜索只控制可见项。全选、清空与组勾选都使用同一批可见字段。
+const fldTerm = text => text.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
+function fldVisible(root = modal) {
+  return Array.from(root.querySelectorAll('.fldGrid label:not([hidden]) [data-fld]'));
+}
+function fldToggle(inputs, checked) {
+  for (const {dataset: {fld}} of inputs) {
+    if (checked) fldDraft.add(fld);
+    else fldDraft.delete(fld);
+  }
+  fldRefresh();
+}
 function fldRefresh() {
-  const picked = new Set(fldChosen(expOpen, fldDraft));
-  const groups = fldOptions(expOpen);
-  $$('.fldPanel [data-fld]').forEach((el) => (el.checked = picked.has(el.dataset.fld)));
-  $$('.fldPanel [data-fgroup]').forEach((el) => {
-    const list = groups[+el.dataset.fgroup][1],
-      n = list.filter((k) => picked.has(k)).length;
-    el.checked = n === list.length;
-    el.indeterminate = n > 0 && !el.checked;
-  });
-  $('#fldCount').textContent = '已选 ' + picked.size + ' / ' + groups.flatMap((g) => g[1]).length + ' 列';
-  $('#fldSave').disabled = !picked.size;
-  $('#fldPreview').textContent = picked.size
-    ? [...picked].slice(0, 5).map(k => fieldLabel(expOpen, k)).join('、') + (picked.size > 5 ? ' 等 ' + picked.size + ' 列' : '')
+  const query = fldTerm($('#fldSearch').value);
+  const inputs = $$('.fldPanel [data-fld]');
+  const picked = [];
+  for (const input of inputs) {
+    input.parentElement.hidden = !input.dataset.search.includes(query);
+    input.checked = fldDraft.has(input.dataset.fld);
+    if (input.checked) picked.push(input.parentElement.textContent);
+  }
+  let shown = 0, selected = 0;
+  for (const section of $$('.fldPanel section')) {
+    const visible = fldVisible(section);
+    section.hidden = !visible.length;
+    if (section.hidden) continue;
+    const group = section.querySelector('[data-fgroup]');
+    const n = visible.filter(input => input.checked).length;
+    group.checked = n === visible.length;
+    group.indeterminate = n > 0 && !group.checked;
+    section.querySelector('small').textContent = n + ' / ' + visible.length;
+    section.querySelector('button').hidden = n === 0;
+    shown += visible.length;
+    selected += n;
+  }
+  $('#fldCount').textContent = '已选 ' + picked.length + ' / ' + inputs.length + ' 列';
+  $('#fldHint').textContent = query
+    ? '匹配 ' + shown + ' 列，已选 ' + selected + ' 列。全选和清空只影响匹配的字段。'
+    : '勾选组名可全选本组。鼠标悬停在字段上可查看中文名和英文原名。';
+  $('#fldEmpty').hidden = shown !== 0;
+  $('.fldPanel [data-act="fldClearSearch"]').hidden = !$('#fldSearch').value;
+  $('.fldPanel [data-act="fldAll"]').disabled = !shown;
+  $('.fldPanel [data-act="fldNone"]').disabled = !shown;
+  $('#fldSave').disabled = !picked.length;
+  $('#fldPreview').textContent = picked.length
+    ? picked.slice(0, 5).join('、') + (picked.length > 5 ? ' 等 ' + picked.length + ' 列' : '')
     : '请至少勾选一个字段';
-  $('#fldPreview').title = [...picked].map(k => fieldLabel(expOpen, k)).join('、');
+  $('#fldPreview').title = picked.join('、');
 }
 function fldOpen() {
   fldListPosition = $('.selDrawer .mBody')?.scrollTop || 0;
   fldDraft = new Set(fldChosen(expOpen));
-  const groups = fldOptions(expOpen)
-    .map(
-      ([group, list], i) =>
-        '<section><label class="fldGroup"><input type="checkbox" data-fgroup="' +
-        i +
-        '">' +
-        group +
-        '</label><div class="fldGrid">' +
-        list.map((k) => '<label><input type="checkbox" data-fld="' + k + '">' + fieldLabel(expOpen,k) + '</label>').join('') +
-        '</div></section>',
-    )
-    .join('');
+  const groups = fldOptions(expOpen).map(([group, list], i) => {
+    const fields = list.map(k => {
+      const label = fieldLabel(expOpen, k);
+      const search = [group, k, label, ...Object.values(fldNames[k])].map(fldTerm).join(' ');
+      return '<label><input type="checkbox" data-fld="' + k + '" data-search="' + esc(search) + '">' + label + '</label>';
+    }).join('');
+    return '<section><div class="between"><label class="fldGroup"><input type="checkbox" data-fgroup="' +
+      i + '">' + group + '<small></small></label>' +
+      btn('fldGroupNone:' + i, '清空本组', 'textBtn', '清空「' + group + '」中显示的字段') +
+      '</div><div class="fldGrid">' + fields + '</div></section>';
+  }).join('');
   const bar =
-    '<div class="fldBar"><div class="between"><b id="fldCount" aria-live="polite"></b><div>' +
+    '<div class="fldBar"><div class="fldFind">' + ic('Search', 16) +
+    '<input id="fldSearch" aria-label="搜索导出字段" placeholder="搜索分组、中文名或英文原名，如画质、resolution" autocomplete="off">' +
+    btn('fldClearSearch', ic('X', 15), 'iBtn', '清除字段搜索') +
+    '</div><div class="between"><b id="fldCount" aria-live="polite"></b><div>' +
     btn('fldAll', '全选', 'textBtn') +
     btn('fldNone', '清空', 'textBtn') +
-    '</div></div><p class="fldHint">鼠标悬停在字段上，可查看中文名和英文原名。</p></div>';
+    '</div></div><p id="fldHint" class="fldHint" aria-live="polite"></p></div>';
   const footer =
-    '<div class="mFoot"><div class="fldCaption"><b id="fldPreview"></b><p id="fldNote">CSV 只导出勾选的列。伴随 JSON 还会保留关联编号。</p></div><div class="fldButtons">' +
+    '<div class="mFoot"><div class="fldCaption"><b id="fldPreview"></b><p id="fldNote">CSV 只导出勾选的列。伴随 JSON 另保留清单范围、资料和原件编号，以及它们的归属关系。</p></div><div class="fldButtons">' +
     btn('fldCancel', '取消', 'soft') +
     btn('fldSave', '确认字段', 'primary', '', 'id="fldSave"') +
     '</div></div>';
@@ -205,43 +241,43 @@ function fldOpen() {
       bar +
       '<div class="mBody">' +
       groups +
-      '</div>' +
+      '<p id="fldEmpty" hidden>没有匹配的字段，请更换关键词或清除搜索。</p></div>' +
       footer +
       '<div id="fldTip" role="tooltip" hidden></div>',
   );
-  fldHints();
-  $('.fldPanel .mBody').onchange = (ev) => {
-    const el = ev.target;
-    const list = el.dataset.fld ? [el.dataset.fld] : fldOptions(expOpen)[+el.dataset.fgroup][1];
-    list.forEach((k) => (el.checked ? fldDraft.add(k) : fldDraft.delete(k)));
+  const hideTip = fldHints();
+  const body = $('.fldPanel .mBody');
+  $('#fldSearch').oninput = () => {
+    hideTip();
+    body.scrollTop = 0;
     fldRefresh();
   };
+  body.onchange = ({target}) => {
+    fldToggle(target.dataset.fld ? [target] : fldVisible(target.closest('section')), target.checked);
+  };
   fldRefresh();
+  $('#fldSearch').focus();
 }
 function fieldAction(a, p) {
   if (a === 'fldOpen') {
     fldOpen();
-    return true;
-  }
-  if (a === 'fldSave' || a === 'fldCancel' || a === 'fldBack') {
+  } else if (a === 'fldSave' || a === 'fldCancel' || a === 'fldBack') {
     if (a === 'fldSave') {
-      if (!fldChosen(expOpen, fldDraft).length) return true;
-      fldSaved = new Set(fldChosen(expOpen, fldDraft));
+      const fields = fldChosen(expOpen, fldDraft);
+      if (!fields.length) return true;
+      exportDraft.fields = fldSaved = new Set(fields);
     }
     drawExport(fldListPosition);
-    return true;
-  }
-  const options = fldOptions(expOpen).flatMap((g) => g[1]);
-  switch (a) {
-    case 'fldAll':
-      fldDraft = new Set(options);
-      break;
-    case 'fldNone':
-      fldDraft = new Set();
-      break;
-    default:
-      return false;
-  }
-  fldRefresh();
+    $('.fldLauncher')?.focus({preventScroll:true});
+  } else if (a === 'fldClearSearch') {
+    const search = $('#fldSearch');
+    search.value = '';
+    search.oninput();
+    search.focus();
+  } else if (a === 'fldGroupNone') {
+    fldToggle(fldVisible($('[data-fgroup="' + p + '"]').closest('section')), false);
+  } else if (a === 'fldAll' || a === 'fldNone') {
+    fldToggle(fldVisible(), a === 'fldAll');
+  } else return false;
   return true;
 }

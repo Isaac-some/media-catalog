@@ -448,6 +448,7 @@ function initBar() {
       case 'draftClear':
         draft = [];
         input.value = '';
+        if (st.searched || baseTerms().length) return search('', 'blank');
         return stayInBar();
       case 'draftAdvanced':
         showPopup(false);
@@ -531,6 +532,7 @@ function search(q, action, sort = '默认顺序') {
     st.query = 'none';
     st.parseError = r?.error || '未找到匹配的片名、演员或编号。';
   }
+  st.searched = Boolean(q.trim() || ['wide', 'trailer', 'example', 'node', 'file', 'type'].includes(a));
   st.sort = sort;
   if (screening()) st.mode = 'B';
   if (verActive(st)) st.mode = 'A';

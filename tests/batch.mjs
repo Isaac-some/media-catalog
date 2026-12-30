@@ -88,11 +88,19 @@ async function check(page, url) {
   async function checkShelf(shelf) {
     const expected = allKeys.filter(k => shelf === 'all' || k.startsWith(shelf + '_'));
     assert.equal(expected.length, {all:123, tv:73, movie:50}[shelf]);
-    const keys = await page.locator('#main .showCard .goShow').evaluateAll(
-      rows => rows.map(r => r.dataset.act.slice('go:'.length)));
+    const keys = [];
+    for (let offset=0; offset<expected.length; offset+=24) {
+      if (offset) await page.locator('#main [data-act="worksNext"]').first().click();
+      const visible = await page.locator('#main .showCard .goShow').evaluateAll(
+        rows => rows.map(r => r.dataset.act.slice('go:'.length)));
+      assert.equal(visible.length, Math.min(24, expected.length - offset), shelf+' '+offset);
+      keys.push(...visible);
+      assert.ok(await page.locator('#side').isHidden());
+      assert.equal(await page.locator('#side').textContent(), '');
+      assert.doesNotMatch(await page.locator('#main').innerText(), /新入库|命中|搜索张颂文|常用检索/);
+    }
     assert.deepEqual(keys.sort(), expected);
-    assert.doesNotMatch(await page.locator('#side').innerText(), /新入库/);
-    assert.doesNotMatch(await page.locator('#main').innerText(), /新入库/);
+    assert.equal(await page.locator('#main [data-act="worksNext"]:visible:enabled').count(), 0);
   }
   await checkShelf('all');
   for (const shelf of ['tv','movie','all']) {
@@ -102,7 +110,7 @@ async function check(page, url) {
   await page.goto(new URL('?example=crime', url).href, {waitUntil:'domcontentloaded',timeout:60000});
   await page.locator('#main .showCard').first().waitFor({timeout:45000});
   await checkShelf('all');
-  console.log('✓ 首页和旧链接均展示全部 123 部作品，切换 73 部电视剧、50 部电影后可返回全部');
+  console.log('✓ 首页和旧链接均分页覆盖 123 部作品，切换 73 部电视剧、50 部电影后可返回全部');
   for (const field of ['name','alt']) {
     for (const w of works) {
       try { await open(w, field); }

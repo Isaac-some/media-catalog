@@ -340,9 +340,8 @@ aside {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin: 17px 10px 9px;
-  padding: 18px 2px 0;
-  border-top: 1px solid var(--line);
+  margin: 0 10px 9px;
+  padding: 0 2px;
   font-weight: 600;
   font-size: 13px;
   color: #5f6b7f;
@@ -367,17 +366,6 @@ aside {
   margin: 0;
   padding-left: 0;
   background: transparent;
-}
-.dataNote {
-  border-top: 1px solid var(--line);
-  padding: 17px 18px;
-  justify-content: flex-start;
-  color: #657286;
-  font-size: 13px;
-}
-.dataNote em {
-  font-size: 12px;
-  margin-left: auto;
 }
 .hiddenSide aside,
 #veil {
@@ -1438,9 +1426,6 @@ dd {
 .nested .treeRow {
   font-size: 13px;
 }
-.shortcut {
-  font-size: 13px;
-}
 .episodeTile .seasonPoster {
   width: 100%;
   aspect-ratio: 2/3;
@@ -1692,15 +1677,6 @@ label select {
 }
 .zRow button.allCast {
   gap: 2px;
-}
-.showDirectory {
-  margin: 10px 0 3px 30px;
-  font-size: 13px;
-}
-.actorShortcut {
-  margin: 3px 0 7px;
-  color: var(--blue);
-  font-weight: 550;
 }
 .portraitBg {
   filter: blur(13px);
@@ -4883,3 +4859,159 @@ body {
 .workPlay.heroInfo { background: var(--blue); border-color: transparent; color: #fff; }
 .workPlay.heroInfo:hover { background: #2145ce; }
 .metaActions:has(.workPlay) { flex-wrap: wrap; }
+
+#side[hidden], .hamburger[hidden] { display: none !important; }
+.workPager {
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; color: #53627d;
+}
+.workPager button { border: 1px solid var(--line); border-radius: 7px; background: white; color: var(--blue); }
+.workPager button:disabled { opacity: .45; }
+.workPager button:enabled:hover { background: var(--selected); }
+#side .workPager { padding: 12px 0; border-top: 1px solid var(--line); gap: 6px; }
+@media (min-width: 1340px) {
+  #side[hidden] ~ main .shows { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+/* Navigation art stays separate from the selectable resource and playback controls. */
+.navArt { display: contents; }
+.levelHero .portraitScene { object-fit: contain; object-position: 60% center; }
+.levelHero .coverCredit, .reviewPlay .coverCredit { top: 10px; bottom: auto; }
+.openAsset:has(.badge) .coverCredit { right: auto; left: 8px; }
+.singleEp .photo:has(.length) .coverCredit { bottom: 32px; }
+.missingArt { color: #526681; padding: 12px; gap: 4px; }
+.episodeTile .missingArt b, .episodeTile .missingArt small { display: block; }
+.missingArt b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cover .missingArt, .levelHero .missingArt {
+  position: absolute;
+  inset: 0;
+  color: #e1ebfa;
+  background: linear-gradient(120deg, #142339, #304764);
+  padding-bottom: 36px;
+}
+.levelHero .missingArt {
+  left: auto; width: 40%; z-index: -2;
+  background: linear-gradient(90deg, #101f30, #304764);
+}
+.reviewPlay .missingArt { align-items: flex-start; justify-content: flex-start; }
+.reviewPlay .missingArt b { display: none; }
+.reviewPlay .missingArt small { position: static; padding: 0; color: inherit; background: none; }
+
+/* 字段搜索和分组选择 */
+.fldPanel [hidden] { display: none; }
+.fldFind {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 9px;
+  margin-bottom: 12px;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+.fldFind:focus-within { border-color: var(--blue); }
+.fldFind input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  border: 0;
+  outline: none;
+  color: var(--ink);
+  font-size: 14px;
+}
+.fldFind .iBtn { width: 26px; height: 26px; }
+.fldGroup small, .fldPanel section .textBtn { font-size: 12px; font-weight: 400; }
+.fldGroup small, #fldEmpty { color: #61708a; }
+#fldEmpty { padding: 42px 0; text-align: center; font-size: 14px; }
+@media (min-height: 871px) and (max-height: 950px) {
+  .fldPanel section { padding-block: 7px; }
+}
+
+/* 演示片单 */
+#demoPlaylist {
+  color: var(--blue);
+  padding: 7px 10px;
+  border-radius: 7px;
+  font-weight: 600;
+}
+#demoPlaylist:hover { background: var(--selected); }
+.demoDialog[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(1050px,94vw);
+  height: min(710px,91dvh);
+  background: white;
+}
+.demoDialog > * { flex: none; }
+.demoDialog .mHead { padding: 19px 26px 5px; border: 0; min-height: auto; }
+.demoDialog h2 { font-size: 21px; }
+.demoGuide, .demoSteps, .demoGroups {
+  display: flex;
+  align-items: center;
+  padding-inline: 26px;
+}
+.demoGuide {
+  gap: 12px;
+  justify-content: space-between;
+  padding-block: 2px 12px;
+  color: #54637a;
+}
+.demoGuide button, .demoCase button {
+  background: #eef4ff;
+  border: 1px solid #dce6ff;
+  color: #214ec9;
+  padding: 6px 12px;
+  border-radius: 7px;
+  font-weight: 600;
+}
+.demoDialog [data-demo-query]:hover { background: var(--blue); border-color: var(--blue); color: white; }
+.demoGroups { gap: 26px; border-bottom: 1px solid var(--line); }
+.demoGroups button {
+  font-size: 15px;
+  font-weight: 600;
+  color: #52627a;
+  padding-block: 12px;
+  border-bottom: 3px solid transparent;
+  margin-bottom: -1px;
+}
+.demoGroups button span { font-size: 13px; }
+.demoGroups button:hover, .demoGroups button[aria-pressed=true] { color: var(--blue); }
+.demoGroups button[aria-pressed=true] { border-bottom-color: currentColor; }
+.demoDialog .demoList { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-y: auto; }
+.demoList .demoCase { flex: 1 0 auto; }
+.demoCase {
+  display: grid;
+  grid-template-columns: 1.05fr 1.1fr 1fr 78px;
+  gap: 22px;
+  padding: 14px 26px;
+  align-items: center;
+  min-height: 86px;
+  line-height: 1.55;
+}
+.demoList .demoCase + .demoCase { border-top: 1px solid var(--line); }
+.demoList .demoCase:hover { background: #fbfcff; }
+.demoLabels {
+  font-weight: 600;
+  padding-block: 9px;
+  min-height: auto;
+  font-size: 13px;
+  background: var(--soft);
+  color: #54637a;
+}
+.demoTerms { display: flex; flex-wrap: wrap; gap: 6px; }
+.demoTerms span {
+  background: #eff4ff;
+  border-radius: 5px;
+  color: #234eaf;
+  padding: 3px 8px;
+  white-space: nowrap;
+}
+.demoMatches, .demoNote { color: #53647d; }
+.demoMatches strong { display: block; color: var(--ink); margin-bottom: 2px; }
+.demoMatches > span { white-space: nowrap; }
+.demoMatches summary { color: var(--blue); cursor: pointer; }
+.demoSteps { border-top: 1px solid var(--line); padding-block: 15px; font-size: 13px; color: #54637a; gap: 8px; }
+@media (max-width: 1220px) {
+  .topRight:has(#demoPlaylist) { gap: 12px; }
+  .demoCase { gap: 14px; padding-inline: 20px; }
+}

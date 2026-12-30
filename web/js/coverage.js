@@ -144,6 +144,7 @@ function verValues(field) {
 }
 function verToggle(key) {
   save();
+  st.workPage = 0;
   st.raw = null;
   st.limit = 36;
   if (key === 'complete') st.complete = !st.complete;

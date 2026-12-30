@@ -1,6 +1,6 @@
 // Node 24+ · 仅依赖内置模块。程序所在目录决定静态站点位置。
 import { createServer } from 'node:http';
-import { createReadStream, realpathSync } from 'node:fs';
+import { createReadStream, realpathSync, readFileSync, lstatSync } from 'node:fs';
 import { realpath, stat } from 'node:fs/promises';
 import { extname, join, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -36,15 +36,18 @@ function decodePath(target) {
       || path.split('/').some(part=>part.startsWith('.'))) throw new ApiError(403,'禁止访问该路径。');
   return path;
 }
-async function serveFile(req,res,root,path){
-  const filename=await realpath(join(root,path,path.endsWith('/')?'index.html':''));
-  if(!filename.startsWith(root+sep))throw new ApiError(403,'禁止访问该路径。');
+async function serveFile(req,res,root,path,privateFile=false){
+  const requested=join(root,path,path.endsWith('/')?'index.html':'');
+  const filename=await realpath(requested);
+  if(!filename.startsWith(root+sep) || (privateFile && filename!==requested))throw new ApiError(403,'禁止访问该路径。');
   const info=await stat(filename);
   if(!info.isFile())throw new ApiError(404,'文件不存在。');
-  const etag='"'+info.size.toString(16)+'-'+info.mtimeMs.toString(16)+'"';
+  // A catalog refresh must see added or removed local previews even if the JSON is unchanged.
+  const capabilities=[res.getHeader('X-Catalog-Previews'),res.getHeader('X-Catalog-Extra-Previews')].filter(Boolean).join('-');
+  const etag='"'+info.size.toString(16)+'-'+info.mtimeMs.toString(16)+(capabilities?'-'+capabilities:'')+'"';
   const headers={
     'Content-Type':types[extname(filename).toLowerCase()] || 'application/octet-stream',
-    'Accept-Ranges':'bytes','ETag':etag,'Cache-Control':'no-cache',
+    'Accept-Ranges':'bytes','ETag':etag,'Cache-Control':privateFile?'no-store':'no-cache',
     'Last-Modified':info.mtime.toUTCString()
   };
   if(req.headers['if-none-match']===etag){res.writeHead(304,headers);res.end();return}
@@ -60,8 +63,45 @@ async function serveFile(req,res,root,path){
   await pipeline(createReadStream(filename,range),res);
 }
 
+// Keep media outside the web root. Only the reviewed work IDs are routable.
+function localPreviews(root){
+  const {CATALOG_CLIPS_DIR:dir,CATALOG_EXTRA_CLIPS_DIR:extraDir}=process.env;
+  if(!dir && !extraDir)return;
+  const load=name=>JSON.parse(readFileSync(join(root,'data',name+'.json'),'utf8').replace(/^\uFEFF/,''));
+  const data=load('catalog');
+  if(data.localCatalog || data.internal)return;
+  const works=new Set(data.nodes.map(n=>n.key));
+  const routes=new Map(),extras=[];
+  if(dir){
+    const base=realpathSync(dir);
+    for(const {id,kind,key} of load('clips')){
+      if(kind==='预览片段' && id==='P_'+key && works.has(key) && /^(tv|movie)_[1-9]\d*$/.test(key))
+        routes.set('/local-preview/'+key+'.mp4',[base,key.replace('_','/')+'.mp4']);
+    }
+  }
+  if(extraDir){
+    const base=realpathSync(extraDir);
+    for(const key of ['tv_97317','tv_249188']){
+      const path=key.replace('_','/')+'.mp4';
+      if(!works.has(key))continue;
+      routes.set('/local-preview/'+key+'.mp4',[base,path]);
+      extras.push([key,join(base,path)]);
+    }
+  }
+  const availableExtras=()=>extras.filter(([,path])=>{
+    const info=lstatSync(path,{throwIfNoEntry:false});
+    return info?.isFile() && info.size>0;
+  }).map(([key])=>key);
+  return {routes,availableExtras,enabled:!!dir};
+}
+function loopback(server,req){
+  const local=address=>address==='127.0.0.1'||address==='::1';
+  return local(server.address()?.address) && local(req.socket.remoteAddress) &&
+    /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(req.headers.host);
+}
 export function createApp({webRoot=webDir,api=true}={}){
   const root=realpathSync(webRoot),catalog=api ? createCatalog(join(root,'data')) : null;
+  const previews=api && localPreviews(root);
   const server=createServer(async(req,res)=>{
     try{
       res.setHeader('X-Content-Type-Options','nosniff');
@@ -71,7 +111,20 @@ export function createApp({webRoot=webDir,api=true}={}){
         res.setHeader('Allow','GET, HEAD');throw new ApiError(405,'仅支持读取。');
       }
       const path=decodePath(req.url);
-      if(api&&path==='/data/catalog.json')res.setHeader('X-Catalog-API','1');
+      const local=previews && loopback(server,req);
+      if(path.startsWith('/local-preview/')){
+        const route=local && previews.routes.get(path);
+        if(!route)throw new ApiError(404,'文件不存在。');
+        return await serveFile(req,res,...route,true);
+      }
+      if(api&&path==='/data/catalog.json'){
+        res.setHeader('X-Catalog-API','1');
+        if(local && previews.enabled)res.setHeader('X-Catalog-Previews','1');
+        if(local){
+          const extras=previews.availableExtras();
+          if(extras.length)res.setHeader('X-Catalog-Extra-Previews',extras.join(','));
+        }
+      }
       if(api&&path.startsWith('/api/')){
         const params=new URL(req.url,'http://localhost').searchParams;
         send(res,200,catalog.query(path,params));

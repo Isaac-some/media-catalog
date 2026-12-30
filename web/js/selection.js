@@ -139,18 +139,19 @@ function pickStatus() {
   const other = st.picked.size > (scope.selected ? scope.keys.size : 0);
   trayControl.innerHTML =
     ic('ListChecks', 18) + '<span>' + (other ? '累计清单' : '已选清单') + '</span><b>' + nf(size) + '</b>';
-  trayControl.title =
-    '跨检索累计勾选 ' + nf(t.docs) + ' 条资料、' + nf(t.files) + ' 份文件。结果页只导出当前范围。';
+  trayControl.title = '累计勾选 ' + nf(t.docs) + ' 条资料、' + nf(t.files) + ' 份文件。';
   const action = $('#main [data-act="export"]');
   if (action) {
     action.disabled = !scope.total;
     action.title = !scope.total
-      ? '当前范围没有直接命中或手动勾选的内容'
+      ? '当前范围没有可导出的内容'
       : scope.selected
         ? '只导出本次在当前范围勾选的内容'
-        : '未勾选，按当前分类平铺导出全部命中，包含未加载的结果';
+        : st.searched
+          ? '未勾选，按当前分类平铺导出全部命中，包含未加载的结果'
+          : '未勾选，导出当前范围的全部资料和素材，包含其他页的内容';
     action.innerHTML =
-      ic('Download', 16) + (scope.selected ? '导出已选' : '导出命中') + ' (' + nf(scope.total) + ')';
+      ic('Download', 16) + (scope.selected ? '导出已选' : st.searched ? '导出命中' : '导出全部') + ' (' + nf(scope.total) + ')';
   }
   const bulk = $('#main [data-act="selHere"]');
   if (bulk) {
@@ -165,9 +166,10 @@ function pickStatus() {
       (state === 'true'
         ? '取消全选'
         : kindFor(st) === '全部'
-          ? '全选当前命中'
+          ? st.searched ? '全选当前命中' : '全选当前范围'
           : '全选' + kindFor(st) + (groups.includes(kindFor(st)) ? '资料' : ''));
-    bulk.title = '只切换当前范围内的 ' + nf(scope.selected ? selTotals(keys).count : scope.total) + ' 条命中，包含未加载的结果。';
+    bulk.title = '只切换当前范围内的 ' + nf(scope.selected ? selTotals(keys).count : scope.total) +
+      (st.searched ? ' 条命中，包含未加载的结果。' : ' 项，包含其他页的内容。');
   }
   for (const b of $$('[data-record]')) {
     const selected = st.batch.has(b.dataset.record);
@@ -193,7 +195,7 @@ function pickStatus() {
     const title = x.isNode
       ? (yes ? '取消选择' : some ? '补选' : '选择') +
         name +
-        ' · 当前范围命中 ' +
+        (st.searched ? ' · 当前范围命中 ' : ' · 当前范围共 ') +
         nf(selTotals(keys).count) +
         ' 条'
       : (yes ? '取消选择 ' : '选择 ') + name;
@@ -210,9 +212,9 @@ function pickStatus() {
         b.innerHTML = ic(yes ? 'Check' : 'Plus', 15) + (yes ? '已选此版本' : '选择此版本');
         continue;
       }
-      const caption = x.isNode ? '命中项' : '文件';
+      const caption = x.isNode ? (st.searched ? '命中项' : '本组') : '文件';
       if (!keys.length && x.isNode) {
-        b.textContent = '无直接命中';
+        b.textContent = st.searched ? '无直接命中' : '暂无可选内容';
         continue;
       }
       b.innerHTML =
@@ -236,7 +238,7 @@ function togglePick(b) {
   selChange(keys, add);
   pickStatus();
   if (x.isNode && !modal.open) {
-    selToast((add ? '已选中' : '已取消') + full(x) + ' 的 ' + nf(selTotals(keys).count) + ' 条命中');
+    selToast((add ? '已选中' : '已取消') + full(x) + ' 的 ' + nf(selTotals(keys).count) + (st.searched ? ' 条命中' : ' 项内容'));
   }
 }
 // 直接命中的剧、季、集各占一行。仅用于说明文件归属的父级保存在共享资料中。

@@ -17,7 +17,7 @@ function emptyReason(total) {
   if (actorMode() && !rosterList.length)
     return '没有同时符合这些条件的演员名单记录。请检查剧名、年份或同剧演员。';
   if (vids.includes(kind) && !st.width && !st.height && !st.fmt)
-    return '当前范围没有命中的' + kind + '，可以切回「全部」查看已有资料和素材。';
+    return '当前范围没有' + kind + '，可以切回「全部」查看已有资料和素材。';
   if (st.fileId) return '原件 ' + esc(st.fileId) + ' 不符合其他条件，请核对用途、归属或尺寸。';
   if (st.width || st.height || st.fmt)
     return '当前范围没有同时符合类型、尺寸和格式要求的素材。可以移除一项条件再试。';
@@ -46,7 +46,7 @@ function grouped(matched, n) {
         actorMode() && rosterList.length === matched.length ? '' : matched.length + ' 部',
       )) +
       '<div class="shows">' +
-      matched.map(showCard).join('') +
+      pageWorks().map(showCard).join('') +
       '</div>' +
       foot()
     );
@@ -145,7 +145,9 @@ function wall() {
   );
 }
 function render(pos = 0) {
+  if (st.searched && !st.node && !termsFor(st).length) st.searched = false;
   buildCounts();
+  prepareWorks();
   tree();
   main.innerHTML = '<div class="inner">' + crumbs() + layout() + '</div>';
   if (pos || main.scrollTop) main.scrollTop = pos;

@@ -34,6 +34,7 @@
     'episodes',
     'player',
     'start',
+    'playlist',
   ];
   const main = document.querySelector('#main');
   document.body.inert = true;
@@ -48,8 +49,15 @@
       Object.entries(datasets).map(async ([key, name]) => {
         const res = await fetch('./data/' + name + '.json');
         if (!res.ok) throw new Error(name + '.json HTTP ' + res.status);
-        if (name === 'catalog') window.catalogApi = res.headers.get('X-Catalog-API') === '1';
         const data = await res.json();
+        if (name === 'catalog') {
+          window.catalogApi = res.headers.get('X-Catalog-API') === '1';
+          const demo = window.catalogApi && !data.localCatalog && !data.internal;
+          window.catalogPreviews = demo && res.headers.get('X-Catalog-Previews') === '1';
+          window.catalogExtraPreviews = demo
+            ? (res.headers.get('X-Catalog-Extra-Previews') || '').split(',').filter(Boolean)
+            : [];
+        }
         if (key === 'media') {
           window.IMAGES = data.images;
           window.BIG = data.large;

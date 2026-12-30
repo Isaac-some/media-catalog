@@ -45,9 +45,15 @@ try {
     return (await readFile(await file.path(),'utf8')).replace(/^\uFEFF/,'');
   };
   await page.locator('#main .showCard').first().waitFor({timeout:60000});
-  assert.equal(await page.locator('#main .showCard').count(),123);
-  assert.equal(await page.locator('#main .showCard [data-act^="watch:P_"]').count(),100);
-  assert.equal(await page.locator('iframe, video, input[webkitdirectory]').count(),0);
+  const previewIds=[];
+  for (let offset=0; offset<123; offset+=24) {
+    if (offset) await page.locator('#main [data-act="worksNext"]').first().click();
+    assert.equal(await page.locator('#main .showCard').count(),Math.min(24,123-offset));
+    previewIds.push(...await page.locator('#main .showCard [data-act^="watch:P_"]').evaluateAll(
+      items=>items.map(el=>el.dataset.act.slice('watch:'.length))));
+    assert.equal(await page.locator('iframe, video, input[webkitdirectory]').count(),0);
+  }
+  assert.deepEqual(previewIds.sort(),previews.map(x=>x.id).sort());
   await search('张颂文 预览片段');
   assert.equal(await page.locator('#main .tab.on strong').innerText(),'2');
   await search('预览片段');
@@ -64,7 +70,7 @@ try {
   await click('fldSave');
   const csv = await download('expCsv');
   const jsonText = await download('expJson');
-  assert.doesNotMatch(csv + jsonText,/https?:\/\/|file:\/\/|blob:|bvid|BV\w{10}|\/Users\/|onlineVideos/);
+  assert.doesNotMatch(csv + jsonText,/https?:\/\/|file:\/\/|blob:|bvid|BV\w{10}|\/Users\/|onlineVideos|assets\/previews\//);
   const list = JSON.parse(jsonText);
   assert.equal(list.范围,'命中清单');
   assert.deepEqual(list.直接选取的资料编号,[]);
@@ -90,6 +96,8 @@ try {
   await page.goto(new URL('?work=movie_238',url).href,{waitUntil:'domcontentloaded',timeout:60000});
   const play = page.locator('.levelHero [data-act="watch:'+clip.id+'"]');
   await play.waitFor({timeout:60000});
+  assert.ok(await page.locator('#side').isHidden());
+  assert.equal(await page.locator('#side').textContent(),'');
   assert.equal(requests.length,0);
   await play.click();
   await page.locator('#modal iframe').contentFrame().getByText('Test player').waitFor();
