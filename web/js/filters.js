@@ -1,0 +1,178 @@
+'use strict';
+const vfKeys = ['type', 'fmt', 'quality', 'edition', 'complete', 'sameEpisode'];
+function vfTerms(s) {
+  const ts = [];
+  for (const [key, values] of [
+    ['quality', s.qualities],
+    ['edition', s.editions],
+    ['type', s.types],
+    ['fmt', s.formats],
+  ])
+    for (const v of values) ts.push({ key, text: key === 'fmt' ? v.toUpperCase() : v });
+  if (s.complete) ts.push({ key: 'complete', text: verLabel(s) });
+  if (s.sameEpisode && s.actorNames.length > 1) ts.push({ key: 'sameEpisode', text: '同集' });
+  return ts.concat(fxTerms(s.fx));
+}
+function vfPlan(terms) {
+  const core = terms.filter((t) => !vfKeys.includes(t.key) && !t.key.startsWith('fx_'));
+  const q = termText(core),
+    p = core.length ? actorQuery(q) : { ...clean(), ids: null };
+  if (!p || p.error) return p;
+  const list = (k) => uniq(terms.filter((t) => t.key === k).map((t) => t.text));
+  const types = list('type'),
+    fmts = list('fmt').map((t) => t.toLowerCase());
+  p.qualities = list('quality');
+  p.editions = list('edition');
+  p.fx = fxFromTerms(terms);
+  p.complete = !!list('complete').length;
+  p.sameEpisode = !!list('sameEpisode').length && p.actorNames.length > 1;
+  p.types = types.length > 1 ? types : [];
+  p.formats = fmts.length > 1 ? fmts : [];
+  p.fmt = fmts.length === 1 ? fmts[0] : '';
+  if (types.length || fmts.length || verActive(p) || p.fx.runtime || p.fx.director || p.fx.writer) {
+    p.type = types.length === 1 ? types[0] : '全部';
+    p.autoLevel = false;
+  }
+  return p;
+}
+function vfPicker() {
+  const plan = draft.length ? vfPlan(draft) : null;
+  const s = plan && !plan.error ? asView(plan, '') : clean();
+  const chip = (name, values, checked) =>
+    '<div class="vfChoices">' +
+    values
+      .map(
+        (v) =>
+          '<label><input type="checkbox" name="' +
+          name +
+          '" value="' +
+          esc(v) +
+          '" ' +
+          (checked.includes(v) ? 'checked' : '') +
+          '><span>' +
+          esc(v) +
+          '</span></label>',
+      )
+      .join('') +
+    '</div>';
+  const row = (label, html) => '<div class="vfRow"><b>' + label + '</b>' + html + '</div>';
+  const dim = (id, op, label) =>
+    '<div class="vfNumber"><select id="' +
+    op +
+    '" aria-label="' +
+    label +
+    '比较方式">' +
+    ['≥', '>', '=', '≤', '<']
+      .map((o) => '<option ' + (s[op] === o ? 'selected' : '') + '>' + esc(o) + '</option>')
+      .join('') +
+    '</select><input id="' +
+    id +
+    '" type="number" min="1" placeholder="不限" value="' +
+    (s[id] || '') +
+    '" aria-label="素材' +
+    label +
+    '"><small>px</small></div>';
+  const check = (id, txt) =>
+    '<label class="vfToggle"><input id="' +
+    id +
+    '" type="checkbox" ' +
+    (s[id] ? 'checked' : '') +
+    '>' +
+    txt +
+    '</label>';
+  const type = s.types.length ? s.types : s.autoLevel ? [] : [s.type];
+  const formats = uniq([...DATA.files, ...clips].map((x) => x.fmt?.toUpperCase()).filter(Boolean));
+  const sizes =
+    '<div class="vfDims">' +
+    row('宽度', dim('width', 'op', '宽度')) +
+    row('高度', dim('height', 'hOp', '高度')) +
+    '</div>';
+  const sort =
+    '<select id="sort" aria-label="排序">' +
+    ['默认顺序', '宽度从大到小', '宽度从小到大']
+      .map((o) => '<option ' + (st.sort === o ? 'selected' : '') + '>' + o + '</option>')
+      .join('') +
+    '</select>';
+  const block =
+    '<section class="vfSection"><h3>资源条件</h3>' +
+    row('资源分类', chip('type', displayKinds.slice(1), type)) +
+    row(
+      '文件格式',
+      chip(
+        'fmt',
+        formats,
+        [s.fmt, ...s.formats].map((v) => v.toUpperCase()),
+      ),
+    ) +
+    sizes +
+    '</section>' +
+    '<section class="vfSection"><h3>正片版本</h3>' +
+    row('清晰度', chip('quality', verValues('quality'), s.qualities)) +
+    row('特殊格式', chip('edition', verValues('edition'), s.editions)) +
+    check('complete', verLabel(s)) +
+    '<p>按每集实际收到的正片核对。总集数未知、缺集或缺指定版本时，均不计为完整。</p></section>' +
+    (s.actorNames.length > 1
+      ? '<section class="vfSection">' +
+        check('sameEpisode', '仅看所有已选演员都有单集名单记录的集') +
+        '</section>'
+      : '');
+  openPanel(
+    'pop vfPanel',
+    head('筛选与排序') +
+      '<form id="filters"><div class="mBody">' +
+      block +
+      fxHTML() +
+      '<div class="vfSort">' +
+      row('排序', sort) +
+      '</div></div><div class="mFoot"><span role="alert" id="vfError"></span>' +
+      btn('vfReset', '重置', 'soft') +
+      '<button type="submit" class="primary">应用筛选</button></div></form>',
+  );
+  fxInit(s);
+  const f = $('#filters');
+  f.onsubmit = (e) => {
+    e.preventDefault();
+    let fx;
+    const alert = $('#vfError');
+    try {
+      fx = fxRead();
+    } catch (err) {
+      alert.textContent = err.message;
+      return;
+    }
+    const chosen = (k) => Array.from(f.querySelectorAll('input[name="' + k + '"]:checked'), (el) => el.value);
+    let ts = draft.filter(
+      (t) => !vfKeys.includes(t.key) && !['width', 'height'].includes(t.key) && !t.key.startsWith('fx_'),
+    );
+    if (fx.year) ts = ts.filter((t) => t.key !== 'year');
+    const types = chosen('type');
+    if (
+      (chosen('quality').length || chosen('edition').length || $('#complete').checked) &&
+      types.length &&
+      !types.includes('正片')
+    ) {
+      alert.textContent = '指定正片版本时，请选择正片或清除资源分类。';
+      return;
+    }
+    for (const k of ['type', 'fmt', 'quality', 'edition'])
+      for (const text of chosen(k)) ts.push({ key: k, text });
+    for (const k of ['complete', 'sameEpisode'])
+      if ($('#' + k)?.checked) ts.push({ key: k, text: k === 'complete' ? verLabel(s) : '同集' });
+    for (const [key, id] of [
+      ['width', 'op'],
+      ['height', 'hOp'],
+    ])
+      if ($('#' + key).value) ts.push({ key, text: termKinds[key] + $('#' + id).value + $('#' + key).value });
+    ts.push(...fxTerms(fx));
+    const order = $('#sort').value;
+    closePanel();
+    searchTerms(ts, order);
+  };
+  $('#modal [data-act=vfReset]').onclick = () => {
+    f.querySelectorAll('input[type=checkbox]').forEach((el) => (el.checked = false));
+    $('#width').value = $('#height').value = '';
+    for (const k of ['op', 'hOp', 'sort']) $('#' + k).selectedIndex = 0;
+    $('#vfError').textContent = '';
+    fxInit({});
+  };
+}

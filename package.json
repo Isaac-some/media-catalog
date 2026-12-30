@@ -1,0 +1,17 @@
+{
+  "name": "media-catalog-demo",
+  "description": "影视资源检索、正片选版与导出清单演示",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node server/index.mjs",
+    "dev": "node --watch server/index.mjs",
+    "build": "node scripts/build.mjs",
+    "test": "node --test server/tests.mjs",
+    "test:e2e": "node tests/browser.mjs",
+    "check": "npm test && npm run build && npm run test:e2e"
+  },
+  "devDependencies": { "playwright": "1.62.1" }
+}
