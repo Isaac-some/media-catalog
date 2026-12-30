@@ -99,7 +99,7 @@ function hero(n) {
     '</div>' +
     levelIntro(n, intro) +
     '<div class="metaActions">' +
-    localClipSlot(n, 'heroInfo') +
+    previewButton(n, 'heroInfo') +
     onlineEntry(n) +
     info +
     pick +
@@ -326,7 +326,7 @@ function details(n, focusCredits = false) {
   const title = head(levelTitle(n) + ' · ' + full(n));
   const toolbar =
     '<div class="mFoot">' +
-    localClipButton(n, 'soft') +
+    previewButton(n, 'soft') +
     onlineEntry(n, 'soft') +
     btn('jump:' + n.key, '查看全部资源', 'soft') +
     (n.lv === 2 ? btn('epWhole:' + n.key, '选择整集…', 'soft') : check(n, true)) +

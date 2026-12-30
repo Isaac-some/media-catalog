@@ -34,10 +34,7 @@ function tree() {
     '<div class="navTitle"><b>作品目录</b>' +
     btn('collapse', ic('ChevronsDownUp', 16), 'iBtn', '收起目录') +
     '</div><div class="navScroll">';
-  const h = (n) =>
-    related.length
-      ? related.filter((x) => shownUses(x).some((u) => contains(n, u.node))).length
-      : (n ? n.deep : allMatched).filter((x) => valid(x, n, st.tab)).length;
+  const h = (n) => (n ? n.deep : allMatched).filter((x) => valid(x, n, st.tab)).length;
   const row = (n, title, total, extra = '') =>
     btn(
       'go:' + (n?.key || ''),
@@ -104,7 +101,7 @@ function tree() {
       ? ''
       : btn('z:all', ic('Search', 14) + '<span>搜索张颂文</span>', 'treeRow shortcut actorShortcut')) +
     '<div class="treeSub">作品<span>' +
-    (related.length ? '关联素材' : st.inventory ? '库存条数' : '命中条数') +
+    (st.inventory ? '库存条数' : '命中条数') +
     '</span></div>' +
     works
       .filter(

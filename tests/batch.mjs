@@ -206,13 +206,46 @@ async function check(page, url) {
     assert.equal(json.资源资料[key].名称, w.name);
     assert.equal(json.资源资料[key].原名, w.alt);
     assert.equal(String(json.资源资料[key].TMDB编号),String(w.tmdb));
+    assert.equal(json.范围,'命中清单');
     assert.ok(json.直接选取的资料编号.includes(key));
     assert.ok(json.用途明细.every(u => u.归属路径[0] === key && u.用途 !== '正片'));
-    assert.doesNotMatch(csv+JSON.stringify(json), /https?:\/\/|onlineVideos|tos:\/\//i);
-    if (w.mediaType === 'movie') assert.deepEqual(json.直接选取的资料编号,[key]);
-    else assert.ok(json.直接选取的资料编号.some(k => k.split('_').length === 4));
+    const [preview,...others] = json.用途明细.filter(u => u.用途 === '预览片段');
+    assert.ok(preview && !others.length,'每部作品应只有一份模拟入库片段');
+    assert.equal(preview.原件编号,'P_'+key);
+    assert.deepEqual(preview.归属路径,[key]);
+    assert.equal(preview.所属资料号,key);
+    assert.ok(csv.includes('"预览片段"'));
+    assert.doesNotMatch(csv+JSON.stringify(json), /https?:\/\/|onlineVideos|tos:\/\/|BV[\w]{10}/i);
+    if (w.mediaType === 'movie') {
+      assert.deepEqual(json.直接选取的资料编号,[key]);
+      assert.deepEqual(json.用途明细.map(u=>u.用途).sort(),['背景图','海报','预览片段'].sort());
+      assert.equal(Object.keys(json.原件信息).length,3);
+      assert.equal(csv.trimEnd().split(/\r?\n/).length,5,'表头和四条命中');
+    } else assert.ok(json.直接选取的资料编号.some(k => k.split('_').length === 4));
     await page.keyboard.press('Escape');
-    console.log('✓',w.name,'资料、CSV、伴随 JSON；在线预览不计入正片');
+    // 只勾选预览片段和所需字段。导出地址不能指向播放器，不能假定季号、集号。
+    await click('kind:预览片段');
+    await click('selHere');
+    await click('export');
+    await click('fldOpen');
+    await click('fldNone');
+    for (const label of ['剧名','季号','集号','原件编号','用途','TOS 地址'])
+      await page.locator('[data-fld="'+label+'"]').check();
+    await click('fldSave');
+    const clipCsv = await download('expCsv');
+    const clipJson = JSON.parse(await download('expJson'));
+    const address = 'tos://demo-video/'+w.mediaType+'/'+w.tmdb+'.mp4';
+    assert.equal(clipJson.范围,'本次已选');
+    assert.deepEqual(clipJson.直接选取的资料编号,[]);
+    assert.deepEqual(clipJson.用途明细,[preview]);
+    assert.deepEqual(clipJson.原件信息,{[preview.原件编号]:{'TOS 地址':address}});
+    assert.deepEqual(clipCsv.trimEnd().split(/\r?\n/),[
+      '"'+(w.mediaType==='movie'?'作品名':'剧名')+'","季号","集号","原件编号","用途","TOS 地址"',
+      '"'+w.name+'","","","'+preview.原件编号+'","预览片段","'+address+'"',
+    ]);
+    await page.keyboard.press('Escape');
+    await click('selHere');
+    console.log('✓',w.name,'资料、CSV 和伴随 JSON，片段仅一份，模拟地址与平台链接分离');
   }
   await enter('张颂文 狂飙 第1季 第5集 正片 4K');
   await input.press('Enter');

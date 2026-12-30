@@ -1,6 +1,6 @@
 'use strict';
 const clips = all.filter((x) => x.demo);
-const canPlay = (x) => !!x?.demo && !!vvSource(x);
+const canPlay = (x) => !!x?.demo && !!(workVideoId(x) || vvSource(x));
 const screening = (s = st) =>
   vids.includes(kindFor(s)) || !!records[s.fileId]?.demo || (s.fmt === 'mp4' && kindFor(s) === '全部');
 const displayKinds = [
@@ -11,6 +11,7 @@ const displayKinds = [
   '电影',
   '正片',
   '预告片',
+  ...(!localCatalog ? ['预览片段'] : []),
   '剧照',
   '海报',
   '背景图',
@@ -27,7 +28,7 @@ const trailer = (arr) => arr.find((x) => x.kind === '预告片');
 function videosInScope() {
   const k = kindFor(st);
   if (k === '集') return shownHits.filter((n) => n.isNode && n.lv === 2).flatMap(episodeClips);
-  return shownHits.filter((x) => x.demo);
+  return shownHits.filter((x) => x.demo && !workVideoId(x));
 }
 function videoQueue(x) {
   if (st.node?.lv === 2 && st.episodeAll) return episodeClips(st.node);
@@ -76,6 +77,7 @@ function selectKind(k) {
 }
 function videoButton(x, style = '', txt = '') {
   if (!x) return '';
+  if (workVideoId(x)) return previewButton(x.node, 'watchLink ' + style, txt || x.kind);
   if (!canPlay(x)) return btn('watch:' + x.id, esc(x.kind) + '资料', 'textBtn', '未附预览，查看文件资料');
   const text = txt || x.kind;
   return btn(
@@ -159,16 +161,16 @@ function demoCard(x) {
         (canPlay(x) ? '<span class="film">' + ic('Play', 18) + '</span>' : '') +
         '<span class="badge">' +
         esc(x.kind) +
-        (localCatalog ? (canPlay(x) ? '' : ' · 无预览') : ' · 0:05') +
+        (workVideoId(x) ? '' : localCatalog ? (canPlay(x) ? '' : ' · 无预览') : ' · 0:05') +
         '</span>',
       'openAsset',
       (canPlay(x) ? '播放 ' : '查看文件 ') + full(n) + ' ' + x.kind,
     ) +
     check(x) +
     '</div>' +
-    btn('watch:' + x.id, '<b>' + esc(n.show.name) + ' · ' + shotLabel(x) + '</b>', 'assetText') +
+    btn('watch:' + x.id, '<b>' + esc(n.show.name) + (workVideoId(x) ? '' : ' · ' + shotLabel(x)) + '</b>', 'assetText') +
     '<div class="subline">' +
-    esc(x.kind === '正片' ? vvSpec(x) : n.lv === 2 ? n.name : x.kind) +
+    esc(workVideoId(x) ? '哔哩哔哩' : x.kind === '正片' ? vvSpec(x) : n.lv === 2 ? n.name : x.kind) +
     ' · ' +
     esc(x.id) +
     '</div></article>'
@@ -268,6 +270,7 @@ function mediaTable() {
           '</td><td>' +
           (x.isNode
             ? '—'
+            : workVideoId(x) ? 'MP4 · 模拟入库'
             : x.demo && x.kind === '正片'
               ? esc(vvSpec(x))
               : spec(x) + (x.demo && !localCatalog ? ' · 5 秒' : '')) +
@@ -327,8 +330,7 @@ function layout() {
     ? '<div class="clipNote">' + ic('Info', 15) + '<span>' + scopeText + '</span></div>'
     : '';
   let content = '';
-  if (related.length) content = relatedGallery();
-  else if (!count)
+  if (!count)
     content =
       '<div class="empty">' +
       ic('FileSearch', 39) +
@@ -351,7 +353,7 @@ function layout() {
     note +
     verBar(n) +
     '<div class="sp"></div>' +
-    (related.length ? '' : toggles) +
+    toggles +
     actions +
     '</div>' +
     content

@@ -13,6 +13,7 @@ const kinds = [
   '剧照',
   '海报',
   '预告片',
+  ...(!localCatalog ? ['预览片段'] : []),
   '正片',
   '背景图',
   '人物照',
@@ -21,7 +22,7 @@ const kinds = [
   '花絮',
   '短视频',
 ];
-const vids = ['预告片', '正片', '宣传片', '花絮', '短视频'],
+const vids = ['预览片段', '预告片', '正片', '宣传片', '花絮', '短视频'],
   isVideo = (x) => vids.includes(x.kind);
 
 const nodes = {},
@@ -76,7 +77,12 @@ for (const u of [...DATA.files, ...CLIP_INFO]) {
   u.node = n;
   u.fmt = String(u.fmt || '').toLowerCase();
   if (u.demo && localCatalog) u.preview = u.previewSrc || '';
-  if (u.demo && !localCatalog) u.tos = 'tos://demo-video-library/' + u.key + '/' + u.id + '.' + u.fmt;
+  if (u.demo && !localCatalog) {
+    if (u.bvid) {
+      u.tos = 'tos://demo-video/' + n.mediaType + '/' + n.tmdb + '.mp4';
+      u.previewId = n.back || n.poster;
+    } else u.tos = 'tos://demo-video-library/' + u.key + '/' + u.id + '.' + u.fmt;
+  }
   if (!x) {
     x = records[u.id] = { ...u, name: (u.person || u.kind) + ' · ' + u.id, uses: [] };
     all.push(x);
@@ -189,16 +195,20 @@ function matchesPart(n, s) {
   if (s.seasonNo != null && (n.lv === 0 || (n.lv === 1 ? n : n.parent).num !== s.seasonNo)) return false;
   return s.episodeNo == null || (n.lv === 2 && n.num === s.episodeNo);
 }
+// 作品名单由 actorQuery 核对。公共素材按作品归属命中，人物照和单集文件各自核对。
+const sharedArtwork = new Set(['海报', '背景图', '标志']);
+function actorMatch(n, use, s) {
+  if (!use) return matchesHere(n, s);
+  if (use.kind === '人物照') return personHit(use, s);
+  if (n.lv === 2) return scopeEligible(n, s);
+  return s.query.startsWith('shows=') &&
+    (sharedArtwork.has(use.kind) || (n.lv === 0 && use.kind === '预览片段'));
+}
 function inQuery(n, x, u, s = st) {
   const w = n.show;
   if ((s.fileId && x.id !== s.fileId) || !matchesPart(n, s)) return false;
   if (s.year && w.date.slice(0, 4) !== s.year) return false;
-  if (
-    s.actorNames.length &&
-    !s.inventory &&
-    !(x.isNode ? matchesHere(n, s) : scopeEligible(n, s) || personHit(u, s))
-  )
-    return false;
+  if (s.actorNames.length && !s.inventory && !actorMatch(n, u, s)) return false;
   if (!s.query) return true;
   if (s.query.startsWith('file=')) return s.query.slice(5) === x.id;
   if (s.query.startsWith('node=')) return n.key === s.query.slice(5) && x.isNode;
@@ -293,20 +303,6 @@ function asView(plan, raw) {
     subjects,
   };
 }
-function relatedFiles(s) {
-  const type = kindFor(s);
-  if (
-    !s.actorNames.length ||
-    s.inventory ||
-    s.sameEpisode ||
-    verActive(s) ||
-    (!kinds.includes(type) || type === '全部' || groups.includes(type)) ||
-    type === '人物照'
-  )
-    return [];
-  const stock = { ...s, inventory: true };
-  return (s.node ? s.node.files : all).filter((x) => !x.demo && !x.isNode && valid(x, s.node, type, stock));
-}
 function roster(s) {
   return works.filter(
     (w) =>
@@ -322,20 +318,16 @@ function planSummary(plan) {
     hits = scopeMatches(s.node, s),
     kind = kindFor(s);
   if (s.actorNames.length) {
-    const related = hits.length ? [] : relatedFiles(s);
     const first = '名单关联 ' + roster(s).length + ' 部';
-    if (related.length) return first + ' · 直接命中 0 · 关联' + kind + ' ' + nf(related.length) + ' 张';
     return first + ' · ' + (kind === '全部' ? '' : kind + ' ') + '命中 ' + nf(hits.length) + ' 条';
   }
   return (s.node ? full(s.node) : kind === '全部' ? '组合筛选' : kind) + ' · ' + nf(hits.length) + ' 条';
 }
-let related = [],
-  rosterList = [];
-const usingRelated = (x) => !shownHits.length && related.includes(x);
+let rosterList = [];
 const shownUses = (x) =>
   st.episodeAll && st.node?.lv === 2
     ? x.uses.filter((u) => u.node === st.node)
-    : activeUses(x, usingRelated(x) ? { ...st, inventory: true } : st);
+    : activeUses(x);
 const sorted = (arr) => {
   const priority = localCatalog ? [] : ['B0574', 'T0117', 'T0026', 'B0283', 'T0078', 'T0001', 'B0102'];
   const rank = (x) => (priority.includes(x.id) ? priority.indexOf(x.id) : 20);
@@ -398,6 +390,5 @@ function buildCounts() {
           !st.sameEpisode || w.deep.some((x) => x.lv === 2 && st.actorNames.every((a) => hasDirect(x, a))),
       )
     : [];
-  related = screening() || shownHits.length ? [] : sorted(relatedFiles(st));
   updateResultKeys();
 }

@@ -36,7 +36,7 @@ async function testSite(url, api) {
   assert.equal(await page.locator('#queryTerms .term').count(),0);
   assert.doesNotMatch(await first('#side').innerText(),/新入库/);
   await click('z:all');
-  assert.equal(await hits(),230);
+  assert.equal(await hits(),305);
   const go=key=>first('#main [data-act="go:'+key+'"]').click();
   await go('tv_210757');
   await go('tv_210757_1');
@@ -67,12 +67,35 @@ async function testSite(url, api) {
   assert.match(await first('#queryTerms').innerText(),/张颂文/);
   assert.equal(requests.some(x=>x.includes('/api/suggest?')),api);
   await first('#commit').click();
-  assert.ok(await hits()>0);
-  assert.equal(await run('张颂文 海报'),0);
-  assert.ok(await first('#main .related').isVisible());
+  assert.equal(await hits(),305);
+  const hitIds=()=>page.evaluate(()=>shownHits.map(x=>x.id).sort());
+  const actorIds=new Set(await hitIds());
+  const categories={海报:40,背景图:25,标志:8,预览片段:2,剧照:89,正片:44,预告片:39,人物照:1,集:45,剧:12,季:0};
+  for(const [kind,n] of Object.entries(categories)){
+    const badge=first('#main [data-act="kind:'+kind+'"] small');
+    assert.equal(await badge.innerText(),String(n),kind);
+  }
+  for(const kind of ['海报','背景图','标志','预览片段']){
+    await click('kind:'+kind);
+    const ids=await hitIds();
+    assert.equal(ids.length,categories[kind],kind);
+    assert.ok(ids.every(id=>actorIds.has(id)),kind+'分类不能增加命中范围');
+    const queries=kind==='海报'?['张颂文 海报','张颂文海报','张颂文+海报']:['张颂文 '+kind];
+    for(const text of queries){
+      await run(text);
+      assert.deepEqual(await hitIds(),ids,text);
+      assert.equal(await page.locator('#main .related').count(),0);
+    }
+    await run('张颂文');
+  }
+  assert.equal(await run('张颂文 唐人街探案'),15);
+  await click('kind:剧照');
+  assert.deepEqual(await page.evaluate(()=>shownHits.map(x=>x.node.key).sort()),[5,6,7,8].map(n=>'tv_97317_1_'+n));
+  assert.equal(await run('张颂文 唐人街探案 海报'),2);
+  assert.deepEqual(await page.evaluate(()=>shownHits.map(x=>x.node.key).sort()),['tv_97317','tv_97317_1']);
   assert.ok(await run('张颂文 高叶 同集')>0);
   assert.equal(await page.evaluate(()=>shownHits.some(x=>(x.node||x).show.key==='tv_97317')),false);
-  console.log(url,'✓ 演员词条、关联海报与同集交叉检索');
+  console.log(url,'✓ 演员词条、公共素材分类和组合检索一致，客串剧照不扩大到其他集');
   // 单集核对文件。命中、浏览、预览与勾选四个范围分别验证。
   const selectedIds=()=>page.evaluate(()=>selectedData().uses.map(u=>u.id));
   const episode='tv_210757_1_5';
@@ -125,7 +148,7 @@ async function testSite(url, api) {
   await click('verComplete');
   assert.equal(await hits(),39);
   assert.equal(await run('绝命毒师 杜比视界'),1);
-  assert.equal(await run('狂飙'),289);
+  assert.equal(await run('狂飙'),290);
   const batch=()=>click('verBatch:tv_210757');
   await batch();
   await first('[name=vbVersion][value^="1080"]').check();
@@ -182,8 +205,8 @@ async function testSite(url, api) {
     assert.equal(Object.keys(result.原件信息).length,files);
     assert.equal(result.用途明细.length,uses);
   };
-  assert.equal(await run('张颂文'),230);
-  assert.match(await exportButton.innerText(),/导出命中\s*\(230\)/);
+  assert.equal(await run('张颂文'),305);
+  assert.match(await exportButton.innerText(),/导出命中\s*\(305\)/);
   assert.equal(await bulk.getAttribute('aria-checked'),'false');
   await click('export');
   assert.match(await first('#modal').innerText(),/命中清单/);
@@ -194,31 +217,45 @@ async function testSite(url, api) {
   await click('fldSave');
   const [flatHeader,...flatRows]=(await download('expCsv')).trimEnd().split(/\r?\n/);
   assert.equal(flatHeader,flatFields.map(f=>'"'+f+'"').join(','));
-  assert.equal(flatRows.length,231);
+  // 57 条资料 + 248 份原件。其中 13 张海报各用于剧和季，另 1 张剧照跨集使用。
+  assert.equal(flatRows.length,319);
   assert.equal(flatRows.filter(r=>r.includes(',"整剧资料",')).length,12);
   assert.equal(flatRows.filter(r=>r.includes(',"单集资料",')).length,45);
-  assert.equal(flatRows.filter(r=>r.includes(',"文件",')).length,174);
+  assert.equal(flatRows.filter(r=>r.includes(',"文件",')).length,262);
+  assert.equal(flatRows.filter(r=>r.endsWith(',"海报"')).length,53);
+  assert.equal(flatRows.filter(r=>r.endsWith(',"预览片段"')).length,2);
   assert.deepEqual(flatRows.filter(r=>r.includes('"T0140"')).sort(),[
     '"狂飙","12","文件","T0140","剧照"',
     '"狂飙","13","文件","T0140","剧照"',
   ]);
   const flat=await exportJson();
   assert.equal(flat.范围,'命中清单');
-  assertTotals(flat,57,173,174);
+  assertTotals(flat,57,248,262);
+  assert.deepEqual(flat.用途明细.filter(u=>u.用途==='预览片段').map(u=>u.所属资料号).sort(),['tv_104960','tv_210757']);
   await page.keyboard.press('Escape');
   assert.deepEqual(await selectedIds(),saved);
   assert.equal(await bulk.getAttribute('aria-checked'),'false');
   console.log(url,'✓ 无勾选导出全部命中，资料单独成行、同一剧照保留两集归属，原清单不变');
   await click('inventory');
-  assert.ok(await hits()>230);
-  assert.match(await exportButton.innerText(),/导出命中\s*\(230\)/);
+  assert.ok(await hits()>305);
+  assert.match(await exportButton.innerText(),/导出命中\s*\(305\)/);
   await click('export');
   assert.deepEqual(await exportJson(),flat);
   await page.keyboard.press('Escape');
   await click('inventory');
   await click('selHere');
   assert.equal(await bulk.getAttribute('aria-checked'),'true');
-  assert.match(await exportButton.innerText(),/导出已选\s*\(230\)/);
+  assert.match(await exportButton.innerText(),/导出已选\s*\(305\)/);
+  for(const [kind,uses] of [['海报',53],['背景图',25],['标志',8],['预览片段',2]]){
+    await click('kind:'+kind);
+    assert.equal(await hits(),categories[kind]);
+    assert.equal(await exportButton.innerText(),'导出已选 ('+categories[kind]+')');
+    await click('export');
+    const subset=await exportJson();
+    assertTotals(subset,0,categories[kind],uses);
+    assert.deepEqual(subset.用途明细,flat.用途明细.filter(u=>u.用途===kind));
+    await page.keyboard.press('Escape');
+  }
   await click('kind:剧照');
   assert.equal(await hits(),89);
   assert.match(await exportButton.innerText(),/导出已选\s*\(89\)/);
@@ -253,9 +290,9 @@ async function testSite(url, api) {
   assert.equal(await bulk.getAttribute('aria-checked'),'false');
   for(const mode of ['B','C']){
     await click('mode:'+mode);
-    assert.match(await exportButton.innerText(),/导出命中\s*\(230\)/);
+    assert.match(await exportButton.innerText(),/导出命中\s*\(305\)/);
     await click('export');
-    assertTotals(await exportJson(),57,173,174);
+    assertTotals(await exportJson(),57,248,262);
     await page.keyboard.press('Escape');
   }
   console.log(url,'✓ 全选随当前资源类别限定，取消后平铺和明细均可导出所有命中');
@@ -263,7 +300,7 @@ async function testSite(url, api) {
   await click('mode:A');
   await click('export');
   await click('selExpand:tv_97317');
-  assert.match(await first('.scopeExpand').innerText(),/8 集.*19 份文件/);
+  assert.match(await first('.scopeExpand').innerText(),/8 集.*16 份文件/);
   assert.ok(await first('[data-act="expCsv"]').isDisabled());
   await click('selCancel');
   assert.deepEqual(await exportJson(),flat);
@@ -275,25 +312,29 @@ async function testSite(url, api) {
   const otherUses=data=>data.用途明细.filter(u=>u.归属路径[0]!=='tv_97317');
   assert.deepEqual(otherUses(enlarged),otherUses(flat));
   assert.equal(enlarged.直接选取的资料编号.length,67);
-  assert.equal(Object.keys(enlarged.原件信息).length,192);
+  assert.equal(Object.keys(enlarged.原件信息).length,264);
   await click('selRestore:tv_97317');
   assert.deepEqual(await exportJson(),flat);
   await page.keyboard.press('Escape');
   assert.deepEqual(await selectedIds(),saved);
   await first('#main [data-act="pick:tv_97317"]').click();
-  assert.match(await exportButton.innerText(),/导出已选\s*\(12\)/);
+  assert.match(await exportButton.innerText(),/导出已选\s*\(15\)/);
   await click('export');
   await click('selOpen:tv_97317');
   await click('selOpen:tv_97317_1');
   assert.equal(await page.locator('.selNode.lv2').count(),4);
   await click('selTree:tv_97317_1_5');
-  assertTotals(await exportJson(),3,6,6);
+  assertTotals(await exportJson(),3,9,9);
   await click('selTree:tv_97317_1_5');
   const guest=await exportJson();
   assert.equal(guest.范围,'本次已选');
-  assertTotals(guest,4,8,8);
+  assertTotals(guest,4,11,11);
   assert.deepEqual([...guest.直接选取的资料编号].sort(),[5,6,7,8].map(n=>'tv_97317_1_'+n));
-  assert.ok(guest.用途明细.every(u=>guest.直接选取的资料编号.includes(u.所属资料号)));
+  const guestFiles=guest.用途明细.filter(u=>['正片','剧照'].includes(u.用途));
+  assert.equal(guestFiles.length,8);
+  assert.ok(guestFiles.every(u=>guest.直接选取的资料编号.includes(u.所属资料号)));
+  assert.deepEqual(guest.用途明细.filter(u=>['海报','背景图'].includes(u.用途)).map(u=>[u.所属资料号,u.用途]).sort(),
+    [['tv_97317','海报'],['tv_97317','背景图'],['tv_97317_1','海报']].sort());
   await click('selExpand:tv_97317');
   await click('selConfirm:tv_97317');
   const expanded=await exportJson();
@@ -302,17 +343,31 @@ async function testSite(url, api) {
   await click('selRestore:tv_97317');
   assert.deepEqual(await exportJson(),guest);
   await page.keyboard.press('Escape');
-  assert.match(await exportButton.innerText(),/导出已选\s*\(12\)/);
+  assert.match(await exportButton.innerText(),/导出已选\s*\(15\)/);
   await click('tray');
   await click('selRemove:tv_97317');
   await page.keyboard.press('Escape');
   assert.equal(await bulk.getAttribute('aria-checked'),'false');
-  assert.match(await exportButton.innerText(),/导出命中\s*\(230\)/);
-  assert.equal(await run('张颂文 海报'),0);
+  assert.match(await exportButton.innerText(),/导出命中\s*\(305\)/);
+  assert.equal(await run('张颂文 唐人街探案 预告片'),0);
   assert.ok(await exportButton.isDisabled());
-  await first('#main .related [data-pick]').click();
+  assert.equal(await page.locator('#main .related').count(),0);
+  assert.equal(await run('张颂文 海报'),40);
+  assert.match(await exportButton.innerText(),/导出命中\s*\(40\)/);
   await click('export');
-  assertTotals(await exportJson(),0,1,1);
+  const posters=await exportJson();
+  assertTotals(posters,0,40,53);
+  assert.deepEqual(posters.用途明细,flat.用途明细.filter(u=>u.用途==='海报'));
+  assert.deepEqual(posters.用途明细.filter(u=>u.原件编号==='T0081').map(u=>u.所属资料号).sort(),['tv_210757','tv_210757_1']);
+  await page.keyboard.press('Escape');
+  await click('mode:B');
+  await first('#main .asset [data-pick="T0078"]').click();
+  assert.match(await exportButton.innerText(),/导出已选\s*\(1\)/);
+  await click('export');
+  const poster=await exportJson();
+  assertTotals(poster,0,1,1);
+  assert.equal(poster.用途明细[0].原件编号,'T0078');
+  assert.equal(poster.用途明细[0].用途,'海报');
   await page.keyboard.press('Escape');
   await click('tray');
   await click('expClear');
@@ -322,7 +377,7 @@ async function testSite(url, api) {
   assert.match(await exportButton.innerText(),/导出已选\s*\(15\)/);
   await click('z:all');
   assert.equal(await bulk.getAttribute('aria-checked'),'false');
-  assert.match(await exportButton.innerText(),/导出命中\s*\(230\)/);
+  assert.match(await exportButton.innerText(),/导出命中\s*\(305\)/);
   await click('export');
   assert.deepEqual(await exportJson(),flat);
   await page.keyboard.press('Escape');

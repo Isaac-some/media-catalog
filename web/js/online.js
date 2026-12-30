@@ -26,7 +26,7 @@ function onlineEntry(n, style = 'heroInfo') {
   const videos = onlineItems(n);
   if (!videos.length) return '';
   return '<span data-online-work="' + esc(n.key) + '">' +
-    btn('online:' + n.key, ic('CirclePlay', 16) + '在线预览 · ' + videos.length, style,
+    btn('online:' + n.key, ic('CirclePlay', 16) + (n.direct.some(workVideoId) ? '更多视频 · ' : '在线预览 · ') + videos.length, style,
       '在线预览' + n.name + '的 ' + videos.length + ' 条视频', 'aria-haspopup="dialog" data-online-key="' + esc(videos[0].key) + '"') + '</span>';
 }
 function openOnline(n, key) {
@@ -34,7 +34,7 @@ function openOnline(n, key) {
   const item = videos.find(v => v.key === key);
   if (!item) return;
   const [source, frame] = onlineUrls(item);
-  const switching = modal.open && modal.classList.contains('onlinePanel');
+  const switching = modal.open && modal.querySelector('.onlineGrid');
   if (!switching) {
     const buttons = videos.map((v, i) =>
       btn('online:' + n.key,
@@ -71,4 +71,31 @@ function collectionLinks(n) {
     '<b>' + esc(c.name) + '</b><span>已收录 ' + members.length + ' 部</span>' +
     members.map(w => w === n ? '<strong>' + esc(w.name) + '</strong>' :
       btn('jump:' + w.key, esc(w.name), 'textBtn', '查看《' + w.name + '》全部资源')).join('') + '</div>';
+}
+
+// A selectable work sample uses a public embed for viewing only. Its export
+// always points to the simulated asset and never to the platform or player.
+function workVideoId(x) {
+  return !localCatalog && x?.kind === '预览片段' && /^BV[a-zA-Z0-9]{10}$/.test(x.bvid) ? x.bvid : '';
+}
+function previewButton(n, style, text = '预览片段') {
+  const x = n?.lv === 0 && n.direct.find(workVideoId);
+  if (!x) return '';
+  return btn('watch:' + x.id, ic('Play', 16) + '<span>' + esc(text) + '</span>', style + ' workPlay',
+    '在线播放《' + n.name + '》的预览片段', 'aria-haspopup="dialog"');
+}
+function openWorkVideo(x) {
+  const id = workVideoId(x);
+  if (!id) return;
+  const frame = 'https://player.bilibili.com/player.html?bvid=' + id + '&autoplay=1&muted=1&t=4&danmaku=0';
+  const title = x.node.name + ' · 预览片段';
+  openPanel('onlinePanel workViewer', head(title) +
+    '<div class="onlineStage"><div class="onlineFrame"><iframe title="' + esc(title) +
+    '" src="' + esc(frame) + '" referrerpolicy="strict-origin-when-cross-origin" ' +
+    'allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe></div>' +
+    '<div class="onlineCaption"><div>若未自动播放，请点击画面中的播放键。 <a data-online-source href="https://www.bilibili.com/video/' +
+    id + '/" target="_blank" rel="noopener noreferrer">在哔哩哔哩打开 ↗</a></div>' +
+    onlineEntry(x.node, 'soft') + '</div></div>' +
+    '<div class="mFoot"><div><b>预览片段 · MP4 · 模拟入库</b><p>示例 TOS 地址　' +
+    esc(x.tos) + '</p></div>' + check(x, true) + '</div>');
 }

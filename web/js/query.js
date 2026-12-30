@@ -187,6 +187,7 @@ function actorQuery(q, selectedWorks = [], selectedPeople = []) {
       cut(v[0]);
       continue;
     }
+    if (!localCatalog && !t.startsWith('预览片段')) t = t.replace(/^(?:片段|在线播放|预览)/, '预览片段');
     if (t.startsWith('正篇')) t = '正片' + t.slice(2);
     if (t.startsWith('预告') && !t.startsWith('预告片')) t = '预告片' + t.slice(2);
     if ((v = assetKinds.find((k) => t.startsWith(k)))) {

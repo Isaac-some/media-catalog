@@ -27,9 +27,9 @@ function updateResultKeys() {
   }
   // 放宽范围后手动勾选的文件可以导出。只打开预览不改变命中。
   if (st.episodeAll && st.node?.lv === 2) visibleKeys = new Set(selBranch(st.node));
-  else if (st.inventory || related.length) {
+  else if (st.inventory) {
     visibleKeys = new Set(
-      [...shownHits, ...related].flatMap((x) => (x.isNode ? [x.key] : shownUses(x).map(expUseId))),
+      shownHits.flatMap((x) => (x.isNode ? [x.key] : shownUses(x).map(expUseId))),
     );
   } else visibleKeys = resultKeys;
 }

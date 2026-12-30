@@ -60,12 +60,25 @@ assert.equal(references.size,352);
 assert.equal(collections.size,17);
 assert.equal(batch.flatMap(n => n.onlineVideos).filter(v => v.embed).length,351);
 assert(catalog.files.every(f => !f.onlineVideos && !f.video_key && !f.embed && !f.tos));
-const streamIds=new Set();
+const streamIds=new Set(), previewWorks=new Set(), previewSources=new Set();
 for(const clip of clips){
+ if(clip.kind==='预览片段'){
+  assert.deepEqual(Object.keys(clip).sort(),['bvid','demo','fmt','id','key','kind','sampleSpec','source']);
+  assert(batch.some(n=>n.key===clip.key) && clip.id==='P_'+clip.key);
+  assert(clip.demo===true && clip.sampleSpec===true && clip.source==='哔哩哔哩' && clip.fmt==='mp4');
+  assert(/^BV[a-zA-Z0-9]{10}$/.test(clip.bvid));
+  assert(!previewWorks.has(clip.key) && !previewSources.has(clip.bvid));
+  previewWorks.add(clip.key);
+  previewSources.add(clip.bvid);
+  continue;
+ }
+ assert(!clip.bvid);
  const stream=clip.previewId||clip.id;
  assert(keys.has(clip.key)&&media.images[stream]&&/^V\d+$/.test(stream));
  streamIds.add(stream);
 }
+assert.equal(previewWorks.size,batch.length);
+assert.equal(streamIds.size,280);
 const allowed=new Set([...Object.values(media.images),...Object.values(media.large)].map(p=>p.replace(/^\.\//,'')));
 for(const id of streamIds)allowed.add('assets/clips/'+id+'.mp4');
 // Only accept compact, content-addressed, single-frame WebP previews.
@@ -110,7 +123,7 @@ add('js/'+base+'.js',bundle);
 add('js/boot-'+hash+'.js',bootstrap.replace(list[0],"const modules=['"+base+"'];").replace("name + '.json'","name + '.json?v="+hash+"'"));
 add('css/'+base+'.css',text('css/app.css'));
 add('index.html',text('index.html').replace('js/bootstrap.js','js/boot-'+hash+'.js').replace('css/app.css','css/'+base+'.css'));
-add('version.json',JSON.stringify({id:hash,revision:process.env.GITHUB_SHA||'local',works:catalog.nodes.filter(n=>n.key.split('_').length===2).length,previews:streamIds.size,batchWorks:batch.length,onlineVideos:references.size}));
+add('version.json',JSON.stringify({id:hash,revision:process.env.GITHUB_SHA||'local',works:catalog.nodes.filter(n=>n.key.split('_').length===2).length,previews:streamIds.size,workPreviews:previewWorks.size,batchWorks:batch.length,onlineVideos:references.size}));
 rmSync('dist',{recursive:true,force:true});
 for(const [path,bytes]of files){
  const file='dist/'+path;

@@ -131,6 +131,7 @@ function makeKeywordIndex() {
   list('type', assetKinds);
   add('type', '正片').alias = ['正篇'];
   add('type', '预告片').alias = ['预告'];
+  if (!localCatalog) add('type', '预览片段').alias = ['片段', '在线播放', '预览'];
   list(
     'genre',
     lookupGenres.map((v) => v[1]),

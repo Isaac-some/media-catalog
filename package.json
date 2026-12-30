@@ -9,10 +9,10 @@
     "start": "node server/index.mjs",
     "dev": "node --watch server/index.mjs",
     "build": "node scripts/build.mjs",
-    "test": "node --test server/tests.mjs tests/clip-directory.mjs",
+    "test": "node --test server/tests.mjs",
     "test:e2e": "node tests/browser.mjs",
     "test:batch": "node tests/batch.mjs",
-    "test:clips": "node tests/local-clips.mjs",
+    "test:clips": "node tests/work-previews.mjs",
     "check": "npm test && npm run build && npm run test:e2e && npm run test:batch && npm run test:clips"
   },
   "devDependencies": { "playwright": "1.62.1" }

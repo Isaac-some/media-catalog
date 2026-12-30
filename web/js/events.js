@@ -5,7 +5,6 @@ function init() {
   $('.hamburger').innerHTML = ic('Menu');
   $('#help').innerHTML =
     ic('CircleHelp', 17) + (localCatalog ? '<span>数据说明</span>' : '<span>演示说明</span>');
-  initLocalClips();
   initBar();
   modal.oncancel = (e) => {
     e.preventDefault();
@@ -56,12 +55,6 @@ function init() {
     if (a.startsWith('fld')) return fieldAction(a, p);
     if (a.startsWith('sel') || ['expCsv', 'expJson', 'expClear'].includes(a)) return selectionAction(a, p);
     switch (a) {
-      case 'stockView':
-        save();
-        st.inventory = true;
-        st.mode = 'A';
-        st.limit = 36;
-        return render();
       case 'inventory':
         save();
         st.inventory = !st.inventory;
@@ -89,17 +82,6 @@ function init() {
         if (t) return search(t.title, t.action);
         return;
       }
-      case 'localClips':
-        return manageLocalClips();
-      case 'localPick':
-        return pickClipDirectory();
-      case 'localFallback':
-        return $('#clipDirectory')?.click();
-      case 'localDetach':
-        updateClipEntries(new Map());
-        return manageLocalClips();
-      case 'localPlay':
-        return playLocalClip(n);
       case 'online':
         return openOnline(n, el.dataset.onlineKey);
       case 'shelf':

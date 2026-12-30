@@ -6,15 +6,13 @@ function stopVideo() {
   previewPos = -1;
   const v = modal.querySelector('video');
   if (!v) return;
-  const url = v.getAttribute('src');
-  v.onerror = v.onloadedmetadata = null;
   v.pause();
   v.removeAttribute('src');
   v.load();
-  if (url?.startsWith('blob:')) URL.revokeObjectURL(url);
 }
 // 预览与原件地址独立。内网模式只能播放数据包提供的相对路径。
 function vvSource(x) {
+  if (x.bvid) return '';
   if (!localCatalog) return './assets/clips/' + encodeURIComponent(x.previewId || x.id) + '.mp4';
   return typeof x.preview === 'string' && /^\.\/assets\/clips\/[A-Za-z0-9_-]+\.(mp4|webm)$/i.test(x.preview)
     ? x.preview
@@ -191,6 +189,7 @@ function vvSwitch(x) {
 
 function watch(x, queue = null) {
   if (!x?.demo) return;
+  if (workVideoId(x)) return openWorkVideo(x);
   const n = x.node,
     list = queue || videoQueue(x),
     i = list.indexOf(x);

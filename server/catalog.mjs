@@ -132,7 +132,10 @@ function build(db, catalog, clips, totals, levels) {
   for (const f of [...catalog.files,...clips]) {
     const [,,sn,en]=f.key.split('_');
     const payload={...f};
-    if (f.demo && !f.internal && !f.tos) payload.tos='tos://demo-video-library/'+f.key+'/'+f.id+'.'+f.fmt;
+    if (f.demo && !f.internal && !f.tos) {
+      payload.tos=f.bvid ? 'tos://demo-video/'+f.key.replace('_','/')+'.mp4'
+        : 'tos://demo-video-library/'+f.key+'/'+f.id+'.'+f.fmt;
+    }
     file.run(f.id,f.key,f.kind,workOf(f.key),sn==null?null:+sn,en==null?null:+en,
       f.quality||'',f.edition||'',String(f.fmt||'').toLowerCase(),JSON.stringify(payload));
   }

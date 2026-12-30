@@ -1,41 +1,4 @@
 'use strict';
-function relatedGallery() {
-  const kind = kindFor(st),
-    count = related.length,
-    who = esc(st.actorNames[0]),
-    covers = ['海报', '人物照'].includes(kind);
-  const units = new Set(related.flatMap((x) => shownUses(x).map((u) => u.node.show.key))).size;
-  const note =
-    '这些' +
-    kind +
-    '属于名单关联的 ' +
-    units +
-    ' 部作品，无法据此确认' +
-    who +
-    '出镜。需要哪张，请单独勾选后点「导出已选」。';
-  return (
-    '<section class="related"><div class="relatedIntro"><div><h2>关联剧目的' +
-    kind +
-    '<span>' +
-    nf(count) +
-    ' 张</span></h2><p>' +
-    note +
-    '</p></div>' +
-    btn('stockView', '按剧查看' + ic('ChevronRight', 15), 'filterBtn') +
-    '</div><div class="grid results ' +
-    (covers ? 'port' : 'land') +
-    '">' +
-    related
-      .slice(0, st.limit)
-      .map((x) => card(x, kind))
-      .join('') +
-    '</div>' +
-    (count > st.limit
-      ? btn('more', '继续加载 · 还有 ' + (count - st.limit) + ' 张' + ic('ChevronDown', 14), 'moreBtn')
-      : '') +
-    '</section>'
-  );
-}
 function emptyReason(total) {
   if (st.parseError) return esc(st.parseError);
   if (st.complete) return '没有符合整剧或整季要求的正片。取消完整性筛选即可查看部分达标的集。';
@@ -61,7 +24,7 @@ function emptyReason(total) {
   if (actorMode() && !st.inventory)
     return kind === '人物照'
       ? '没有标注这位演员编号的人物照。'
-      : '名单关联的剧目中，没有符合本次条件的直接命中。可放宽演员范围进行对照。';
+      : '参演作品中没有符合这些条件的资料或素材，可放宽演员范围核对库存。';
   return '当前范围内有 ' + nf(total.length) + ' 条资料和素材，可调整条件或查看其他剧集。';
 }
 function groupHead(t, v, a = '') {
@@ -222,9 +185,7 @@ function go(n, direct = false, free = false) {
 }
 function zoom(x, move = false) {
   if (!move)
-    selectedList = usingRelated(x)
-      ? related
-      : (st.node?.lv === 2 && st.episodeAll ? st.node.direct : shownHits).filter((a) => !a.isNode && !a.demo);
+    selectedList = (st.node?.lv === 2 && st.episodeAll ? st.node.direct : shownHits).filter((a) => !a.isNode && !a.demo);
   activeItem = x;
   let i = selectedList.indexOf(x),
     u = shownUses(x)[0] || x.uses[0],
@@ -270,7 +231,7 @@ function zoom(x, move = false) {
     'viewer',
     stage +
       '<div class="infoPane">' +
-      head((usingRelated(x) ? '关联剧目 · ' : '') + u.kind + ' · ' + x.id) +
+      head(u.kind + ' · ' + x.id) +
       '<div class="mBody"><div class="location">' +
       links +
       '</div><dl>' +

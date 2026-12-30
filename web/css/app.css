@@ -3131,48 +3131,6 @@ dialog.castPop[open] {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.relatedIntro {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  border-top: 1px solid var(--line);
-  padding: 15px 0 14px;
-}
-.relatedIntro h2 {
-  font-size: 18px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.relatedIntro h2 span {
-  background: #edf3ff;
-  color: #2857dd;
-  padding: 3px 8px;
-  border-radius: 5px;
-  font-size: 14px;
-}
-.relatedIntro p {
-  color: var(--muted);
-  font-size: 13px;
-  margin: 6px 0 0;
-  line-height: 1.55;
-}
-.relatedIntro .filterBtn {
-  white-space: nowrap;
-  flex-shrink: 0;
-  color: #2857dd;
-}
-.related .seasonPoster img {
-  object-fit: contain;
-  background: var(--soft);
-}
-.related .grid.port {
-  grid-template-columns: repeat(auto-fill, minmax(161px, 1fr));
-}
-.related .grid .photo.seasonPoster {
-  aspect-ratio: 2/3;
-}
 .tag {
   max-width: 100%;
   overflow-wrap: anywhere;
@@ -3860,7 +3818,7 @@ dialog.castPop[open] {
   font-size: 13px;
 }
 .tabs {
-  gap: clamp(12px, 1.27vw, 23px);
+  column-gap: clamp(10px, calc(5vw - 60px), 23px);
   flex-wrap: wrap;
   row-gap: 0;
   border-bottom: 1px solid var(--line);
@@ -4023,9 +3981,9 @@ dialog.castPop[open] {
 .epGroups .assetGroup:only-child .land {
   --cols: 4;
 }
-@media (max-width: 1380px) {
+@media (max-width: 1410px) {
   .tabs {
-    gap: 13px;
+    gap: 0 clamp(9px, calc(6vw - 71px), 13px);
   }
   .tabs .tab {
     font-size: 13px;
@@ -6217,56 +6175,11 @@ body {
 .onlineRow:hover { background: var(--soft); }
 .onlineRow[aria-pressed="true"] { background: var(--selected); }
 .onlineRow[aria-pressed="true"], .onlineRow[aria-pressed="true"] strong { color: var(--blue); }
-
-/* 本地片段只改变预览入口，作品和导出仍使用目录中的资料。 */
-.clipManager.connected { color: var(--blue); }
-.clipManager b {
-  padding: 0 6px;
-  background: var(--selected);
-  border-radius: 6px;
-  font-size: 12px;
-}
-.clipSetup { width: 490px; }
-.clipSetup .mBody { line-height: 1.75; color: #43536b; }
-.clipBinding {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin-bottom: 16px;
-  padding: 14px 16px;
-  border: 1px solid #dce7ff;
-  background: #f4f8ff;
-  border-radius: 10px;
-  color: var(--blue);
-}
-.clipBinding b { font-size: 16px; }
-.clipBinding p, .clipPrivacy, .localViewer .mFoot p { font-size: 13px; color: var(--muted); }
-.clipPrivacy { display: flex; gap: 7px; margin-top: 12px; }
-.clipPrivacy .ic { margin-top: 4px; }
-#clipMessage:not(:empty) { margin-top: 10px; color: #81510b; }
-#clipMessage.clipError { color: #b53529; }
-[data-local-slot]:empty { display: none; }
-.seriesVisual [data-local-slot]:not(:empty) ~ :is(.coverPlay, [data-online-work]) { display: none; }
-.coverPlay.localPlay .ic { fill: none; }
-.localPlay.heroInfo, .coverPlay.localPlay { background: #102c49dc; color: #fff; }
-.localPlay.heroInfo:hover, .coverPlay.localPlay:hover { background: var(--blue); }
-.recordPanel .mFoot { flex-wrap: wrap; }
-.localViewer { width: min(780px, 92vw, 116vh); }
-.localFrame {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  background: #0b1321;
-  color: #fff;
-  aspect-ratio: 16 / 9;
-  gap: 16px;
-}
-.localFrame video { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
-.localFrame .soft { color: var(--blue); }
-.localViewer .mFoot p { margin-top: 3px; }
-@media (max-width: 1180px) {
-  .topRight #help span { display: none; }
-  .metaActions:has(.localPlay) { gap: 6px; }
-  .metaActions:has(.localPlay) .heroInfo { padding-inline: 8px; }
-}
+.workViewer { width: min(860px, 92vw, 110vh); }
+.workViewer .onlineCaption { align-items: center; }
+.workViewer .mFoot, .recordPanel .mFoot { flex-wrap: wrap; gap: 12px; }
+.workViewer .mFoot p { font-size: 13px; color: var(--muted); margin-top: 5px; }
+.workViewer .pickLarge:disabled { display: none; }
+.workPlay.heroInfo { background: var(--blue); border-color: transparent; color: #fff; }
+.workPlay.heroInfo:hover { background: #2145ce; }
+.metaActions:has(.workPlay) { flex-wrap: wrap; }
