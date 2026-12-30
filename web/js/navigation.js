@@ -4,6 +4,30 @@ function directoryName(n) {
   if (n.lv || !sameName.has(n.name)) return label(n);
   return label(n) + ' · ' + (isMovie(n) ? '电影' : '剧') + ' ' + n.date.slice(0,4);
 }
+// 类型切换沿用检索中的「作品类型」，不另存一份作品列表或筛选状态。
+const workTypes = [['all', '全部'], ['tv', '电视剧'], ['movie', '电影']];
+const onCatalogHome = () => !st.node && !st.query && !st.parseError &&
+  termsFor(st).every(t => t.key.startsWith('fx_medium_'));
+function workTypeFilter(type) {
+  const name = workTypes.find(([key]) => key === type)?.[1];
+  return fxIndex().find(t => t.field === 'medium' && t.name === name);
+}
+function openShelf(type) {
+  const filter = workTypeFilter(type);
+  if (type === 'all') return search('', 'blank');
+  if (filter) searchTerms([filter]);
+}
+function shelfHeader() {
+  const active = st.fx.medium || [];
+  const buttons = workTypes.map(([type, name]) => {
+    const filter = workTypeFilter(type);
+    const count = type === 'all' ? works.length : filter?.refs.size || 0;
+    const selected = active.length === 1 ? active.includes(filter?.key) : type === 'all';
+    return btn('shelf:' + type, name + ' ' + count, '', '', 'aria-pressed="' + selected + '"');
+  });
+  return '<h1>全部作品</h1><div class="shelfSwitch" role="group" aria-label="作品类型">' +
+    buttons.join('') + '</div>';
+}
 function tree() {
   const prev = $('.navScroll')?.scrollTop || 0;
   let html =
@@ -25,11 +49,8 @@ function tree() {
     btn(
       'home',
       ic('Layers', 16) + '<span>全部作品</span><em>' + works.length + ' 部</em>',
-      'treeRow ' + (!st.shelf && !st.node && !st.q && !st.fmt ? 'current' : ''),
-    ) + '';
-  if (batchWorks.length) html += btn('shelf:all', ic('Film',16) +
-    '<span>新入库作品</span><em>' + batchWorks.length + ' 部</em>',
-    'treeRow ' + (st.shelf ? 'current' : ''));
+      'treeRow ' + (onCatalogHome() ? 'current' : ''),
+    );
   function sub(n) {
     const ex = st.expanded.has(n.key);
     let s =
@@ -117,7 +138,9 @@ function tree() {
 function crumbs() {
   let s =
     btn('side', ic('PanelLeft', 17), 'iBtn', '显示或隐藏目录') +
-    btn('go:', st.shelf && st.node ? '新入库作品' : st.q ? '检索结果' : '全部作品', !st.node ? 'last' : '');
+    (!localCatalog && onCatalogHome()
+      ? shelfHeader()
+      : btn('go:', st.q ? '检索结果' : '全部作品', !st.node ? 'last' : ''));
   if (st.node)
     s += family(st.node)
       .map((n) => ic('ChevronRight', 13) + btn('go:' + n.key, esc(levelName(n)), st.node === n ? 'last' : ''))

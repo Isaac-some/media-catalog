@@ -31,8 +31,7 @@ if (!localCatalog) {
     ['season', '张颂文 狂飙 第1季'],
   ]);
   if (work?.lv === 0) go(work, false, true);
-  else if (example === 'crime' && batchWorks.length) openShelf();
-  else search(demos.get(example) || '张颂文');
+  else if (demos.has(example)) search(demos.get(example));
 }
 st.history.length = 0;
 $('.crumbs [data-act="prev"]')?.remove();

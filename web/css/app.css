@@ -6147,7 +6147,8 @@ body {
 }
 
 /* 同一作品的站外视频独立于可导出的文件。 */
-.shelfHead { gap: 24px; }
+.crumbs:has(.shelfSwitch) { height: 72px; }
+.crumbs h1 { margin: 0 14px 0 0; font-size: 23px; color: var(--ink); }
 .shelfSwitch { display: flex; gap: 4px; background: var(--soft); border-radius: 9px; padding: 4px; }
 .shelfSwitch button { padding: 5px 14px; font-weight: 520; border-radius: 6px; }
 .shelfSwitch button[aria-pressed="true"] { background: white; color: var(--blue); box-shadow: 0 1px 4px #17356622; }

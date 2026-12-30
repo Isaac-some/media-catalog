@@ -32,6 +32,11 @@ async function testSite(url, api) {
   };
   await first('#main .showCard').waitFor({timeout:35000});
   assert.equal(await page.evaluate(()=>window.catalogApi),api);
+  assert.equal(await page.locator('#main .showCard').count(),123);
+  assert.equal(await page.locator('#queryTerms .term').count(),0);
+  assert.doesNotMatch(await first('#side').innerText(),/新入库/);
+  await click('z:all');
+  assert.equal(await hits(),230);
   const go=key=>first('#main [data-act="go:'+key+'"]').click();
   await go('tv_210757');
   await go('tv_210757_1');

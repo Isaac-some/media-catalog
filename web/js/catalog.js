@@ -123,7 +123,6 @@ const clean = () => ({
   episodeNo: null,
   subjects: [],
   query: '',
-  shelf: '',
   baseQuery: null,
   zGroup: '',
   zCo: '',
@@ -385,7 +384,7 @@ function getKinds(arr) {
   }
   return counts;
 }
-const currentTitle = () => (st.node ? label(st.node) : st.shelf ? '新入库作品' : '全部作品');
+const currentTitle = () => (st.node ? label(st.node) : '全部作品');
 function buildCounts() {
   verMemo.clear();
   allMatched = scopeMatches(null);

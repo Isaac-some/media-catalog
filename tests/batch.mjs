@@ -48,7 +48,9 @@ async function check(page, url) {
   page.setDefaultTimeout(10000);
   const source = page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/data/catalog.json'), {timeout:60000});
   await page.goto(url, {waitUntil:'domcontentloaded',timeout:60000});
-  const works = verifyBatch(await (await source).json());
+  const catalog = await (await source).json();
+  const works = verifyBatch(catalog);
+  const allKeys = catalog.nodes.map(n => n.key).filter(k => /^(tv|movie)_\d+$/.test(k)).sort();
   await page.locator('#main .showCard').first().waitFor({timeout:45000});
   const input = page.locator('#q');
   const click = act => page.locator('[data-act="'+act+'"]:visible').first().click();
@@ -83,13 +85,24 @@ async function check(page, url) {
     return online;
   };
 
-  for (const shelf of ['all','tv','movie']) {
-    await click('shelf:'+shelf);
+  async function checkShelf(shelf) {
+    const expected = allKeys.filter(k => shelf === 'all' || k.startsWith(shelf + '_'));
+    assert.equal(expected.length, {all:123, tv:73, movie:50}[shelf]);
     const keys = await page.locator('#main .showCard .goShow').evaluateAll(
       rows => rows.map(r => r.dataset.act.slice('go:'.length)));
-    assert.deepEqual(keys.sort(), works.filter(w => shelf==='all' || w.mediaType === shelf).map(w => w.key).sort());
+    assert.deepEqual(keys.sort(), expected);
+    assert.doesNotMatch(await page.locator('#side').innerText(), /新入库/);
+    assert.doesNotMatch(await page.locator('#main').innerText(), /新入库/);
   }
-  console.log('✓ 新入库作品、电视剧、电影分别对应 100、50、50 部');
+  await checkShelf('all');
+  for (const shelf of ['tv','movie','all']) {
+    await click('shelf:'+shelf);
+    await checkShelf(shelf);
+  }
+  await page.goto(new URL('?example=crime', url).href, {waitUntil:'domcontentloaded',timeout:60000});
+  await page.locator('#main .showCard').first().waitFor({timeout:45000});
+  await checkShelf('all');
+  console.log('✓ 首页和旧链接均展示全部 123 部作品，切换 73 部电视剧、50 部电影后可返回全部');
   for (const field of ['name','alt']) {
     for (const w of works) {
       try { await open(w, field); }

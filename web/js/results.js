@@ -78,10 +78,10 @@ function groupHead(t, v, a = '') {
 function grouped(matched, n) {
   if (!n)
     return (
-      groupHead(
+      (!localCatalog && onCatalogHome() ? '' : groupHead(
         '关联作品',
         actorMode() && rosterList.length === matched.length ? '' : matched.length + ' 部',
-      ) +
+      )) +
       '<div class="shows">' +
       matched.map(showCard).join('') +
       '</div>' +

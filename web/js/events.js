@@ -91,6 +91,7 @@ function init() {
       case 'online':
         return openOnline(n, el.dataset.onlineKey);
       case 'shelf':
+        if (el.getAttribute('aria-pressed') === 'true') return;
         return openShelf(p);
       case 'home':
       case 'clearQ':

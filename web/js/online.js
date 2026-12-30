@@ -63,22 +63,6 @@ function openOnline(n, key) {
     '</div><p class="onlineNotice">视频来自 ' + item.site + '，仅供在线预览，不计入文件库存或导出清单。</p>';
   for (const b of modal.querySelectorAll('.onlineRow')) b.setAttribute('aria-pressed', String(b.dataset.onlineKey === key));
 }
-const batchWorks = localCatalog ? [] : works.filter(w => w.batch === 'crime');
-const shelves = [['all', '全部'], ['tv', '电视剧'], ['movie', '电影']];
-const onShelf = (type) => batchWorks.filter(w => type === 'all' || w.mediaType === type);
-function openShelf(type = 'all') {
-  if (!onShelf(type).length) return;
-  save();
-  Object.assign(st, clean(), {node: null, mode: 'A', shelf: type,
-    expanded: new Set(), query: 'shows=' + onShelf(type).map(w => w.key).join(',')});
-  document.body.classList.remove('menu');
-  render();
-}
-function shelfHeader() {
-  return '<div class="pageTitle shelfHead"><h1>新入库作品</h1><div class="shelfSwitch">' +
-    shelves.map(([key, label]) => btn('shelf:' + key, label + ' ' + onShelf(key).length,
-      '', '', 'aria-pressed="' + (st.shelf === key) + '"')).join('') + '</div></div>';
-}
 function collectionLinks(n) {
   if (!isMovie(n) || !n.collection) return '';
   const c = n.collection;
