@@ -29,6 +29,7 @@
     'fields',
     'people',
     'query',
+    'episode-review',
     'episodes',
     'player',
     'start',

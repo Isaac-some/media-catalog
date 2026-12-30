@@ -53,7 +53,12 @@ function termsFor(s) {
   a.push(...vfTerms(s));
   return uniqueTerms(a);
 }
-const termText = (ts) => ts.map((t) => (t.key === 'role' ? '角色' + t.text : t.text)).join(' ');
+const termText = (ts) =>
+  ts.map((t) => {
+    if (t.key === 'role') return '角色' + t.text;
+    if (localCatalog && t.key === 'file') return '原件编号' + t.text;
+    return t.text;
+  }).join(' ');
 function queryText() {
   return st.raw ?? termText(termsFor(st));
 }
@@ -96,7 +101,7 @@ function mergeTerms(existing, added) {
   const keep = existing.filter((t) => t.key !== 'invalid' && !overwrite.has(t.key));
   return uniqueTerms([...keep, ...added]);
 }
-// 单文件评审版仅对内置样本构建索引。生产环境按输入、已有条件和游标分批查询。
+// 当前目录的本地词条索引。服务端模式按输入、已有条件和游标分批查询。
 function makeKeywordIndex() {
   const rows = new Map(),
     postings = new Map(),
@@ -123,7 +128,7 @@ function makeKeywordIndex() {
     'year',
     years.map((y) => y + '年'),
   );
-  list('fmt', uniq([...DATA.files, ...clips].map((f) => f.fmt.toUpperCase())));
+  list('fmt', uniq([...DATA.files, ...clips].map((f) => f.fmt?.toUpperCase()).filter(Boolean)));
   list('guest', ['客串']);
   list('quality', verValues('quality'));
   list('edition', verValues('edition'));
@@ -143,7 +148,7 @@ function makeKeywordIndex() {
     );
   for (const w of works) {
     add('show', w.name, w.key, w, {
-      detail: w.date?.slice(0, 4) + ' 年首播',
+      detail: w.date ? w.date.slice(0, 4) + ' 年首播' : '',
       alias: [w.alt, w.tmdb, w.imdb],
     });
     for (const n of w.deep) {
@@ -211,7 +216,7 @@ function vfScope(terms) {
         (w) =>
           (!s.node || s.node.show === w) &&
           (!s.query || matchesWork(w, s)) &&
-          (!s.year || w.date.startsWith(s.year)) &&
+          (!s.year || w.date?.startsWith(s.year)) &&
           (s.node || w).deep.some((x) => valid(x, s.node || w, '全部', s)),
       )
       .map((w) => w.key),

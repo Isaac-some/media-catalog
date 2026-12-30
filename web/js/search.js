@@ -30,10 +30,7 @@ function chipRow() {
       ),
     )
     .join('');
-  if (draft.length > 2)
-    requestAnimationFrame(() => {
-      basket.scrollLeft = 9999;
-    });
+  basket.scrollTop = 0;
   input.placeholder = draft.length ? '继续添加条件' : '输入演员、剧名、素材类型…';
   requestState();
 }
@@ -236,7 +233,7 @@ function suggest(more = false) {
             .join('、');
       if (prior) detail = '替换「' + prior.text + '」';
       if (t.key === 'query') detail = ts.map((v) => v.text).join(' · ');
-      if (vids.includes(t.text)) detail = '5 秒低清演示';
+      if (!localCatalog && vids.includes(t.text)) detail = '5 秒低清演示';
       const label = t.key === 'query' ? (ts.length > 1 ? '组合' : termKinds[ts[0].key]) : termKinds[t.key];
       body += item(
         t,
@@ -478,7 +475,7 @@ function search(q, action, sort = '默认顺序') {
   Object.assign(st, clean(), { node: null, mode: 'A' });
   input.blur();
   showPopup(false);
-  const [a, p] = (action || interpret(q)[0]?.action || 'none').split(':');
+  const [a, p] = (action || (localCatalog && !norm(q) ? 'none' : interpret(q)[0]?.action) || 'none').split(':');
   st.actorNames = [];
   st.parseError = '';
   if (a === 'parsed') {
@@ -490,7 +487,7 @@ function search(q, action, sort = '默认顺序') {
       (!r.node && !r.ids && !groups.includes(r.type) && (r.type !== '全部' || r.width || r.height || r.fmt))
     )
       st.mode = 'B';
-  } else if (a === 'z') {
+  } else if (!localCatalog && a === 'z') {
     st.history.pop();
     return search(p === 'pair' ? '张颂文、高叶' : p === 'guest' ? '张颂文 客串' : '张颂文');
   } else if (a === 'node') {
@@ -510,7 +507,7 @@ function search(q, action, sort = '默认顺序') {
     st.width = 1920;
   } else if (a === 'trailer') {
     st.type = '预告片';
-  } else if (a === 'example') {
+  } else if (!localCatalog && a === 'example') {
     st.raw = '狂飙 第一季 第1集';
     st.node = nodes.tv_210757_1_1;
     family(st.node).forEach((n) => st.expanded.add(n.key));

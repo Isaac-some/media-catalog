@@ -3,7 +3,8 @@ function init() {
   $('#mag').innerHTML = ic('Search', 18);
   $('#clearQ').innerHTML = ic('X', 16);
   $('.hamburger').innerHTML = ic('Menu');
-  $('#help').innerHTML = ic('CircleHelp', 17) + '<span>演示说明</span>';
+  $('#help').innerHTML =
+    ic('CircleHelp', 17) + (localCatalog ? '<span>数据说明</span>' : '<span>演示说明</span>');
   initBar();
   modal.oncancel = (e) => {
     e.preventDefault();
@@ -44,9 +45,9 @@ function init() {
     let [a, p] = el.dataset.act.split(':'),
       n = nodes[p] || null,
       x = records[p];
+    if (['epWhole', 'epApply', 'epScope', 'epRelax', 'epMeta'].includes(a)) return episodeCommand(a, p);
     if (a === 'verBatch') return vbOpen(n || st.node);
     if (a === 'verGap') return verGap(n);
-    if (a === 'verQuality') return verToggle('quality', p);
     if (a === 'verComplete') return verToggle('complete');
     if (a === 'verSame') return verToggle('sameEpisode');
     if (a === 'vbTray') return vbOpen(null, true);

@@ -5,8 +5,10 @@ function artTile(n) {
   const cover = poster(n);
   // A cover used for navigation is never attached to the episode as a search result.
   if (!cover && n.lv === 2 && n.show.cover) {
-    return media(n.show.cover) +
-      '<span class="coverCredit" title="本集暂无剧照，使用所属剧目的封面">整剧封面</span>';
+    return (
+      media(n.show.cover) +
+      '<span class="coverCredit" title="本集暂无剧照，使用所属剧目的封面">整剧封面</span>'
+    );
   }
   return cover
     ? media(cover)
@@ -17,6 +19,14 @@ function artTile(n) {
         '</b><small>暂无配图</small></span>';
 }
 init();
-search('张颂文');
+if (!localCatalog) {
+  const example = new URLSearchParams(location.search).get('example');
+  const demos = new Map([
+    ['episode', '张颂文 狂飙 第1季 第5集 正片 4K'],
+    ['versions', '狂飙 第1季 第1集 正片'],
+    ['season', '张颂文 狂飙 第1季'],
+  ]);
+  search(demos.get(example) || '张颂文');
+}
 st.history.length = 0;
 $('.crumbs [data-act="prev"]')?.remove();

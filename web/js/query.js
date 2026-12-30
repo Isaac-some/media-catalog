@@ -2,7 +2,7 @@
 const qnorm = (v) => norm(String(v ?? '').normalize('NFKC')).replace(/[、×+&；;|「」『』“”"'【】()]/g, '');
 const lookupCast = fullCast
   .flatMap((a) => [a.name, a.en].filter(Boolean).map((n) => [qnorm(n), a.name]))
-  .filter(([n]) => n.length >= 2)
+  .filter(([n]) => n.length >= (localCatalog ? 1 : 2))
   .sort((a, b) => b[0].length - a[0].length);
 const lookupRoles = uniq(
   works.flatMap((w) =>
@@ -19,9 +19,20 @@ const lookupRoles = uniq(
   .sort((a, b) => b.length - a.length);
 const lookupShows = works
   .flatMap((w) => [w.name, w.alt].filter(Boolean).map((v) => [qnorm(v), w]))
+  .filter(([name]) => name)
   .sort((a, b) => b[0].length - a[0].length);
+const catalogSpecs = localCatalog
+  ? ['quality', 'edition', 'fmt']
+      .flatMap((field) => {
+        const files = field === 'fmt' ? [...DATA.files, ...CLIP_INFO] : CLIP_INFO.filter((f) => f.kind === '正片');
+        return uniq(files.map((f) => f[field]))
+          .map((value) => [qnorm(value), field, value])
+          .filter(([token]) => token);
+      })
+      .sort((a, b) => b[0].length - a[0].length)
+  : [];
 const lookupGroups = { 单集客串名单: 'guest', 单集客串: 'guest', 客串演员: 'guest', 客串: 'guest' };
-const lookupGenres = uniq(works.flatMap((w) => w.genres))
+const lookupGenres = uniq(works.flatMap((w) => w.genres || []))
   .map((k) => [qnorm(k), k])
   .filter((v) => v[0])
   .sort((a, b) => b[0].length - a[0].length);
@@ -44,6 +55,15 @@ const number = (z) => {
 };
 function actorQuery(q) {
   const fail = (error) => ({ error });
+  // 本地原件编号允许短横线和点，须在关键词归一化之前核对原始编号。
+  let fileId = '';
+  if (localCatalog) {
+    const idTerm = q.match(/(?:^|\s)(?:原件编号|素材编号|文件编号)(\S+)/);
+    const id = idTerm?.[1] || q.trim();
+    if (Object.hasOwn(records, id) && !records[id].isNode) fileId = records[id].id;
+    else if (idTerm) return fail('库内未找到这个原件编号。');
+    if (fileId) q = idTerm ? q.replace(idTerm[0], ' ') : '';
+  }
   // 数字之间保留边界，避免把首播年和宽度拼成同一个编号。
   let t = qnorm(q.normalize('NFKC').replace(/(\d)[\s,，、+]+(?=\d)/g, '$1~'));
   const qualities = [],
@@ -61,7 +81,6 @@ function actorQuery(q) {
     en = null,
     scope = null,
     g = '',
-    fileId = '',
     level = '';
   const stars = [],
     given = [],
@@ -104,6 +123,16 @@ function actorQuery(q) {
     const cut = (x) => {
       t = t.slice(x.length);
     };
+    if (localCatalog && (v = catalogSpecs.find(([token]) => t.startsWith(token)))) {
+      if (v[1] === 'quality') qualities.push(v[2]);
+      else if (v[1] === 'edition') editions.push(v[2]);
+      else {
+        if (fmt && fmt !== v[2].toLowerCase()) return fail('请选择一种文件格式。');
+        fmt = v[2].toLowerCase();
+      }
+      cut(v[0]);
+      continue;
+    }
     if ((v = t.match(/^(4k|1080p|杜比视界|普通版|同集|仅看全剧符合条件|仅看全季符合条件)/))) {
       if (v[0] === '同集') sameEpisode = true;
       else if (v[0].startsWith('仅看')) complete = true;
@@ -112,7 +141,7 @@ function actorQuery(q) {
       cut(v[0]);
       continue;
     }
-    if (t.startsWith('视频演示') || t.startsWith('视频')) {
+    if (!localCatalog && (t.startsWith('视频演示') || t.startsWith('视频'))) {
       fmt = 'mp4';
       cut(t.startsWith('视频演示') ? '视频演示' : '视频');
       continue;
@@ -163,7 +192,7 @@ function actorQuery(q) {
       cut(v[0]);
       continue;
     }
-    if ((v = t.match(/^(?:原件编号|原件|素材编号|文件编号)?([btv]\d{4}|z[a-f0-9]{8})(?!\d)/))) {
+    if (!localCatalog && (v = t.match(/^(?:原件编号|原件|素材编号|文件编号)?([btv]\d{4}|z[a-f0-9]{8})(?!\d)/))) {
       const id = filenameMap.get(v[1]);
       if (!id) return fail('样本中未找到这个原件编号。');
       if (fileId && fileId !== id) return fail('请一次查一个原件编号。');
@@ -199,7 +228,7 @@ function actorQuery(q) {
         n = DATA.nodes.find((n) => n.key === id || (n.tmdb && String(n.tmdb) === id) || n.imdb === id),
         a = fullCast.find((a) => String(a.id) === id);
       if (prefix === '演员编号' || prefix === '人物编号') {
-        if (!a) return fail('样本中未找到该演员编号。');
+        if (!a) return fail(localCatalog ? '库内未找到该演员编号。' : '样本中未找到该演员编号。');
         stars.push(a.name);
       } else if (!prefix && (v[3] || /^(19[5-9]|20)\d{2}$/.test(id))) {
         if (year && year !== id) return fail('请只指定一个首播年份。');
@@ -224,7 +253,7 @@ function actorQuery(q) {
       ) {
         if (width && width !== +id) return fail('一次只支持一个宽度条件。');
         width = +id;
-      } else return fail('样本中未找到该编号。');
+      } else return fail(localCatalog ? '库内未找到该编号。' : '样本中未找到该编号。');
       cut(v[0]);
       continue;
     }
@@ -305,7 +334,7 @@ function actorQuery(q) {
     (w) =>
       (!given.length || given.includes(w)) &&
       actorNames.every((name) => hasActor(w, name)) &&
-      genres.every((x) => w.genres.includes(x)) &&
+      genres.every((x) => w.genres?.includes(x)) &&
       roles.every((r) =>
         w.deep
           .filter((x) => x.isNode)

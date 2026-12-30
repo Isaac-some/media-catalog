@@ -99,6 +99,11 @@ function pickStatus() {
           : '全选当前结果');
     bulk.title = '只切换当前分类里的 ' + nf(shownHits.length) + ' 条结果，包含未加载的结果。保留其他已选项。';
   }
+  for (const b of $$('[data-record]')) {
+    const selected = st.picked.has(b.dataset.record);
+    b.setAttribute('aria-pressed', selected);
+    b.innerHTML = ic(selected ? 'Check' : 'Plus', 15) + (selected ? '已加入' : '加入清单');
+  }
   for (const b of $$('[data-pick]')) {
     const x = records[b.dataset.pick],
       keys = selKeys(x, b.dataset.owner, b.dataset.usage),
@@ -120,6 +125,11 @@ function pickStatus() {
       : (yes ? '取消选择 ' : '选择 ') + name;
     b.title = title;
     b.setAttribute('aria-label', title);
+    if (b.classList.contains('filePick')) {
+      b.innerHTML = ic(yes ? 'Check' : 'Plus', 15) + (yes ? '已加入' : '加入清单');
+      b.setAttribute('aria-label', (yes ? '移出清单 ' : '加入清单 ') + name);
+      continue;
+    }
     const large = b.classList.contains('pickLarge');
     if (large) {
       if (x.demo && b.closest('.clipViewer') && vvFamily(x).length > 1) {
@@ -153,6 +163,10 @@ function togglePick(b) {
   const x = records[b.dataset.pick],
     keys = selKeys(x, b.dataset.owner, b.dataset.usage);
   const add = selState(keys) !== 'true';
+  if (x.lv === 2 && add && !modal.open) {
+    const here = new Set(selHere());
+    if (keys.some((key) => !st.picked.has(key) && !here.has(key))) return episodeConfirm(x);
+  }
   selChange(keys, add);
   pickStatus();
   if (x.isNode && !modal.open) {

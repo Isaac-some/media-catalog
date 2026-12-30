@@ -2,6 +2,20 @@
 let expOpen;
 const expUseId = (u) => JSON.stringify([u.id, u.node.key, u.kind]);
 const expWhere = (n) => family(n).map(label).join(' / ');
+// 界面勾选按目录键定位，导出按接入方给出的资料编号关联。
+function expNodeId(n) {
+  if (!n) return undefined;
+  return localCatalog && n.sourceId != null && n.sourceId !== '' ? String(n.sourceId) : n.key;
+}
+function expAddress(u) {
+  if (!localCatalog) return u.tos;
+  // 预览路径、带签名链接和本地文件路径均不能代替原件地址。
+  return typeof u.tos === 'string' && /^tos:\/\/[^/?#\s]+\/[^?#\r\n]+$/.test(u.tos) ? u.tos : undefined;
+}
+function expQuote(value) {
+  const text = String(value ?? '').replace(/^(?=[\s\uFEFF]*[=+@\-]|[\t\r\n])/, "'");
+  return '"' + text.replaceAll('"', '""') + '"';
+}
 // 每层单独读取名单，剧演员表不向单集继承。角色只跟随原名单中的同一条记录。
 function expName(a) {
   return String(a?.name || a?.en || '').trim();
@@ -50,8 +64,8 @@ function expCSV(d, matrix = false) {
       '单集客串名单',
     ],
   ];
-  const withVideo = d.uses.some((u) => u.tos);
-  if (withVideo) rows[0].splice(3, 0, 'TOS 地址');
+  const withAddress = d.uses.some(expAddress);
+  if (withAddress) rows[0].splice(3, 0, 'TOS 地址');
   const lists = new Map();
   function cast(list) {
     if (!list?.length) return '';
@@ -74,15 +88,15 @@ function expCSV(d, matrix = false) {
       u.quality,
       u.bytes,
       u.person,
-      w.key,
-      s?.key,
-      n.key,
+      expNodeId(w),
+      expNodeId(s),
+      expNodeId(n),
       expPath(n),
       cast(w.actors),
       cast(e?.actors),
       cast(e?.guests),
     ];
-    if (withVideo) line.splice(3, 0, u.tos || '');
+    if (withAddress) line.splice(3, 0, expAddress(u) || '');
     rows.push(line);
   }
   d.uses.forEach((u) => add(u.node, u));
@@ -95,25 +109,19 @@ function expCSV(d, matrix = false) {
       r.push(metadata[i].personId || '', metadata[i].source || '', metadata[i].edition || ''),
     );
   if (matrix) return rows;
-  const quote = (v) =>
-    '"' +
-    String(v ?? '')
-      .replace(/^(?=[=+@\-\t\r])/, "'")
-      .replaceAll('"', '""') +
-    '"';
-  return '\ufeff' + rows.map((r) => r.map(quote).join(',')).join('\r\n');
+  return '\ufeff' + rows.map((r) => r.map(expQuote).join(',')).join('\r\n');
 }
 function expJSON(d) {
-  const info = {},
-    files = {},
+  const info = Object.create(null),
+    files = Object.create(null),
     uses = [];
   for (const [key, n] of d.nodes) {
     const a = family(n);
-    info[key] = {
-      ...levelData[key],
+    info[expNodeId(n)] = {
+      ...(!localCatalog && levelData[key]),
       资源类型: ['整剧', '季', '集'][a.length - 1],
       名称: n.name || label(n),
-      父级资源编号: n.parent?.key,
+      父级资源编号: expNodeId(n.parent),
       季号: a[1]?.num,
       集号: a[2]?.num,
       首播日期: n.date || undefined,
@@ -130,7 +138,7 @@ function expJSON(d) {
   }
   for (const [id, u] of d.files)
     files[id] = {
-      'TOS 地址': u.tos,
+      'TOS 地址': expAddress(u),
       宽像素: u.w || undefined,
       高像素: u.h || undefined,
       格式: u.fmt,
@@ -143,8 +151,8 @@ function expJSON(d) {
     uses.push({
       原件编号: u.id,
       用途: u.kind,
-      所属资料号: u.node.key,
-      归属路径: family(u.node).map((n) => n.key),
+      所属资料号: expNodeId(u.node),
+      归属路径: family(u.node).map(expNodeId),
       人物: u.person || undefined,
       人物编号: u.personId || undefined,
     });
@@ -152,7 +160,7 @@ function expJSON(d) {
   return JSON.stringify(
     {
       范围: '已选清单',
-      直接选取的资料编号: [...d.direct.keys()],
+      直接选取的资料编号: [...d.direct.values()].map(expNodeId),
       资源资料: info,
       原件信息: files,
       用途明细: uses,

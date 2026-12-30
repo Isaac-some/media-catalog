@@ -12,7 +12,6 @@ function verEpisodes(n, s = st) {
   return root.lv ? root.children : root.children.filter((k) => k.num > 0).flatMap((k) => k.children);
 }
 function verExpected(n) {
-  if (st.node?.lv === 2 && st.node.show === n.show) return [st.node];
   return verEpisodes(n).filter(
     (e) => matchesPart(e, st) && fxMatch(e, st.fx) && (!actorMode() || st.inventory || scopeEligible(e)),
   );
@@ -102,56 +101,36 @@ function verLabel(s) {
   return s.node?.lv || s.seasonNo != null ? '仅看全季符合条件' : '仅看全剧符合条件';
 }
 function verBar(n) {
-  const cand = verCandidates(n),
-    scope = n || (!st.node && rosterList.length === 1 ? rosterList[0] : null);
-  const visible = verActive(st) || kindFor(st) === '正片' || (cand.length && (!n || n.lv < 2));
-  if (!visible || st.direct) return '';
-  const buttons = btn(
-    'verBatch:' + (n?.key || ''),
-    ic('ListChecks', 15) + '批量选择正片版本',
-    'filterBtn verPick',
-    '',
-    cand.length ? '' : 'disabled',
-  );
-  let content = '';
-  if (scope && scope.lv !== 2) {
-    const c = verCoverage(scope),
-      manual = verActive(st) || kindFor(st) === '正片' || st.fmt;
-    const message = manual
-      ? verCoverageText(c)
-      : '正片 ' + uniq(cand.map((x) => x.node)).length + ' 集 · ' + cand.length + ' 份';
-    content =
-      '<span class="verN">' +
-      esc(message) +
-      '</span>' +
-      (manual && c.known && c.gaps.length ? btn('verGap:' + scope.key, '查看缺少的集', 'textBtn') : '');
-  }
-  const options = verValues('quality')
-    .map((k) =>
-      btn(
-        'verQuality:' + k,
-        k,
-        'verOpt' + (st.qualities.includes(k) ? ' on' : ''),
+  if (st.direct || n?.lv === 2) return '';
+  const manual = verActive(st) || kindFor(st) === '正片';
+  const scope = n || (rosterList.length === 1 ? rosterList[0] : null);
+  const coverage = scope && manual ? verCoverage(scope) : null;
+  const label = manual
+    ? btn(
+        'verComplete',
+        '<i>' + ic('Check', 13) + '</i>' + verLabel(st),
+        'verOnly',
         '',
-        'aria-pressed="' + st.qualities.includes(k) + '"',
-      ),
-    )
-    .join('');
-  return (
-    '<div class="verLine"><b>正片</b>' +
-    options +
-    btn(
-      'verComplete',
-      '<i>' + ic('Check', 13) + '</i>' + verLabel(st),
-      'verOnly',
-      '',
-      'role="checkbox" aria-checked="' + st.complete + '"',
-    ) +
-    content +
-    '<span class="sp"></span>' +
-    buttons +
-    '</div>'
-  );
+        'role="checkbox" aria-checked="' + st.complete + '"',
+      )
+    : '';
+  const info =
+    coverage && !st.complete
+      ? '<span class="verN">' +
+        esc(verCoverageText(coverage)) +
+        '</span>' +
+        (coverage.known && coverage.gaps.length ? btn('verGap:' + scope.key, '查看缺集', 'textBtn') : '')
+      : '';
+  const batch =
+    n && verCandidates(n).length
+      ? btn(
+          'verBatch:' + n.key,
+          ic('ListChecks', 15) + '统一选择正片版本',
+          'filterBtn verPick',
+          '只选择同一规格的正片，先核对覆盖集数',
+        )
+      : '';
+  return label + info + batch;
 }
 function verValues(field) {
   return uniq(
@@ -161,13 +140,12 @@ function verValues(field) {
       .filter(Boolean),
   );
 }
-function verToggle(key, v) {
+function verToggle(key) {
   save();
   st.raw = null;
   st.limit = 36;
   if (key === 'complete') st.complete = !st.complete;
   else if (key === 'sameEpisode') st.sameEpisode = !st.sameEpisode;
-  else st.qualities = st.qualities.includes(v) ? st.qualities.filter((t) => t !== v) : [...st.qualities, v];
   if (verActive(st) && kindFor(st) === '集') {
     st.type = '全部';
     st.tab = '全部';

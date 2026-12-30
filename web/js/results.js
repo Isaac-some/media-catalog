@@ -61,7 +61,7 @@ function emptyReason(total) {
   if (actorMode() && !st.inventory)
     return kind === '人物照'
       ? '没有标注这位演员编号的人物照。'
-      : '名单关联的剧目中，没有符合本次条件的直接命中。可查看全剧库存进行对照。';
+      : '名单关联的剧目中，没有符合本次条件的直接命中。可放宽演员范围进行对照。';
   return '当前范围内有 ' + nf(total.length) + ' 条资料和素材，可调整条件或查看其他剧集。';
 }
 function groupHead(t, v, a = '') {
@@ -89,16 +89,14 @@ function grouped(matched, n) {
     );
   let s = '',
     direct = shownHits.filter((x) => !x.isNode && activeUses(x).some((u) => u.node === n));
-  if (n.lv === 2) direct = direct.filter((x) => !x.demo);
   if (!st.direct && matched.length) s += childGroups(n, matched);
   if (direct.length && n.lv < 2)
     s += groupHead(n.lv === 0 ? '整剧直属' : '本季直属', direct.length + ' 份素材');
-  if (n.lv === 2) s += '<div class="epGroups">';
   for (let k of displayKinds.slice(4)) {
     let a = direct.filter((x) => activeUses(x).some((u) => u.kind === k && u.node === n));
     if (!a.length) continue;
     const portrait = n.lv !== 2 && ['海报', '人物照'].includes(k),
-      lim = n.lv === 2 ? 12 : portrait ? 6 : 4,
+      lim = portrait ? 6 : 4,
       more = a.length > lim ? btn('directKind:' + k, '查看全部' + ic('ChevronRight', 13), 'textBtn') : '';
     s +=
       '<section class="assetGroup ' +
@@ -114,7 +112,7 @@ function grouped(matched, n) {
         .join('') +
       '</div></section>';
   }
-  return s + (n.lv === 2 ? '</div>' : '') + foot();
+  return s + foot();
 }
 function foot() {
   return (
@@ -134,7 +132,7 @@ function card(x, k = '', n = null) {
     : x.person || (u.kind === '正片' && x.quality ? x.quality : u.kind + ' · ' + x.id);
   const subtitle = r ? (x.lv ? full(x.parent) : '整剧资料') : full(u.node);
   const video = isVideo(x),
-    image = x.isNode ? artTile(x) : media(poster(x));
+    image = x.isNode ? artTile(x) : media(poster(x)) || '<span class="noStill">暂无缩略图</span>';
   let badge = video ? '视频' : r ? x.kind + '资料' : x.uses.length > 1 ? x.uses.length + ' 条归属' : '';
   return (
     '<article class="asset"><div class="photo ' +
@@ -209,6 +207,7 @@ function go(n, direct = false, free = false) {
   if (n && groups.includes(st.tab)) st.tab = '全部';
   st.raw = null;
   if (!n && st.query.startsWith('scope=')) Object.assign(st, clean());
+  st.episodeAll = false;
   st.node = n;
   st.mode = 'A';
   st.direct = direct;
@@ -221,7 +220,10 @@ function go(n, direct = false, free = false) {
   render();
 }
 function zoom(x, move = false) {
-  if (!move) selectedList = usingRelated(x) ? related : shownHits.filter((a) => !a.isNode && !a.demo);
+  if (!move)
+    selectedList = usingRelated(x)
+      ? related
+      : (st.node?.lv === 2 && st.episodeAll ? st.node.direct : shownHits).filter((a) => !a.isNode && !a.demo);
   activeItem = x;
   let i = selectedList.indexOf(x),
     u = shownUses(x)[0] || x.uses[0],
@@ -244,12 +246,13 @@ function zoom(x, move = false) {
   ];
   const stage =
     '<div class="stage">' +
-    media(poster(x), 'bigImage', true) +
+    (media(poster(x), 'bigImage', true) ||
+      '<p class="unavailableImage">数据包未附这张图片，仍可查看资料并选择文件。</p>') +
     '<div class="counter">' +
     (i + 1) +
     ' / ' +
     selectedList.length +
-    '　缩略预览</div>' +
+    (IMAGES[poster(x)] ? '　缩略预览</div>' : '</div>') +
     btn('back', ic('ChevronLeft', 24), 'arrow back', '上一份', i <= 0 ? 'disabled' : '') +
     btn(
       'next',

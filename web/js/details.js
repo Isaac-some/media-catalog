@@ -37,7 +37,7 @@ function seriesScope(n) {
     regular = n.children.filter((s) => s.num !== 0);
   const eps = regular.reduce((v, s) => v + s.children.length, 0),
     bonus = life(n) - eps;
-  const source = m.总季数 + ' 季 ' + m.总集数 + ' 集';
+  const source = [m.总季数 && m.总季数 + ' 季', m.总集数 && m.总集数 + ' 集'].filter(Boolean).join(' ');
   const local = regular.length + ' 季 ' + eps + ' 集' + (bonus ? '，另有 ' + bonus + ' 集特别篇' : '');
   return { source, local, same: source === local };
 }
@@ -49,14 +49,16 @@ function overviewMeta(n) {
       n.date && n.date + ' 首播',
       n.genres.join(' / '),
       a.播出状态,
-      '全剧 ' + scope.source,
+      scope.source && '全剧 ' + scope.source,
       !scope.same && '库内 ' + scope.local,
     ];
   }
   if (n.lv === 1)
     return [
       n.date && n.date + ' 首播',
-      n.num ? '全季 ' + n.children.length + ' 集' : '共 ' + n.children.length + ' 集',
+      (n.num && verTotals[n.show.key]?.[n.num] === n.children.length ? '全季 ' : '已收录 ') +
+        n.children.length +
+        ' 集',
     ];
   return [n.date && n.date + ' 播出', n.min && n.min + ' 分钟', a.单集类型];
 }
@@ -137,7 +139,8 @@ function levelFacts(n) {
   }
   if (rating(n)) selected.push(['TMDB 评分', rating(n)]);
   else if (n.imdb) selected.push(['IMDb 编号', n.imdb]);
-  if (selected.length < 2) selected.push(['TMDB 编号', n.tmdb]);
+  if (selected.length < 2 && n.tmdb) selected.push(['TMDB 编号', n.tmdb]);
+  if (!selected.length) return '';
   return btn(
     'detail:' + n.key,
     selected
@@ -208,7 +211,10 @@ function castInfo(title, cast, season = false) {
       const name = v.name || v.姓名,
         role = v.role || v.角色,
         alias = v.en || v.原文姓名;
-      const help = [alias !== name ? alias : '', v.id || v.人物编号 ? 'TMDB ' + (v.id || v.人物编号) : '']
+      const help = [
+        alias !== name ? alias : '',
+        v.id || v.人物编号 ? (localCatalog ? '人物编号 ' : 'TMDB ') + (v.id || v.人物编号) : '',
+      ]
         .filter(Boolean)
         .join(' · ');
       const person = '<b>' + esc(name) + '</b>' + (role ? '<small>饰 ' + esc(role) + '</small>' : '');
@@ -287,8 +293,8 @@ function recordInfo(n) {
     ['相关人名', b.相关人名],
   ]);
   const ids = [
-    ['资料编号', n.key],
-    ['父级资源编号', n.parent?.key],
+    ['资料编号', n.sourceId || n.key],
+    ['父级资源编号', n.parent?.sourceId || n.parent?.key],
     ['季标识符', a.季标识符],
   ];
   return (
@@ -313,7 +319,10 @@ function details(n, focusCredits = false) {
     : '';
   const title = head(levelTitle(n) + ' · ' + full(n));
   const toolbar =
-    '<div class="mFoot">' + btn('jump:' + n.key, '查看全部资源', 'soft') + check(n, true) + '</div>';
+    '<div class="mFoot">' +
+    btn('jump:' + n.key, '查看全部资源', 'soft') +
+    (n.lv === 2 ? btn('epWhole:' + n.key, '选择整集…', 'soft') : check(n, true)) +
+    '</div>';
   openPanel(
     'pop recordPanel',
     title +

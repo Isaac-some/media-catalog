@@ -156,7 +156,9 @@ function tray(pos = 0) {
   const note =
     (d.uses.length ? '每项用途一行，未关联文件的资料单列。' : '每条资料单独一行。') +
     '两份清单均不含原件。' +
-    (d.uses.some((u) => u.tos) && fldChosen(d).includes('TOS 地址') ? '视频仅提供示例 TOS 地址。' : '');
+    (fldChosen(d).includes('TOS 地址')
+      ? localCatalog ? '未提供原件地址的文件，该列留空。' : '视频仅提供示例 TOS 地址。'
+      : '');
   const disabled = lineCount && fieldsReady(d) ? '' : 'disabled';
   const actions =
     '<div class="selDownloads">' +

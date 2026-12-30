@@ -38,6 +38,11 @@ function vfPlan(terms) {
 function vfPicker() {
   const plan = draft.length ? vfPlan(draft) : null;
   const s = plan && !plan.error ? asView(plan, '') : clean();
+  const scope = s.node || st.node;
+  const originals = (scope ? scope.files : clips).filter((x) => x.kind === '正片');
+  const options = (key, selected) => uniq([...originals.map((x) => x[key]).filter(Boolean), ...selected]);
+  const qualities = options('quality', s.qualities);
+  const editions = options('edition', s.editions);
   const chip = (name, values, checked) =>
     '<div class="vfChoices">' +
     values
@@ -106,11 +111,13 @@ function vfPicker() {
     ) +
     sizes +
     '</section>' +
-    '<section class="vfSection"><h3>正片版本</h3>' +
-    row('清晰度', chip('quality', verValues('quality'), s.qualities)) +
-    row('特殊格式', chip('edition', verValues('edition'), s.editions)) +
-    check('complete', verLabel(s)) +
-    '<p>按每集实际收到的正片核对。总集数未知、缺集或缺指定版本时，均不计为完整。</p></section>' +
+    (qualities.length || editions.length || s.complete
+      ? '<section class="vfSection"><h3>筛选正片</h3>' +
+        (qualities.length ? row('清晰度', chip('quality', qualities, s.qualities)) : '') +
+        (editions.length ? row('版本', chip('edition', editions, s.editions)) : '') +
+        (scope?.lv !== 2 || s.complete ? check('complete', verLabel(s)) : '') +
+        '<p>同一项勾选多个值，满足任一值即可。筛选不会改变已选清单。</p></section>'
+      : '') +
     (s.actorNames.length > 1
       ? '<section class="vfSection">' +
         check('sameEpisode', '仅看所有已选演员都有单集名单记录的集') +
@@ -147,7 +154,7 @@ function vfPicker() {
     if (fx.year) ts = ts.filter((t) => t.key !== 'year');
     const types = chosen('type');
     if (
-      (chosen('quality').length || chosen('edition').length || $('#complete').checked) &&
+      (chosen('quality').length || chosen('edition').length || $('#complete')?.checked) &&
       types.length &&
       !types.includes('正片')
     ) {

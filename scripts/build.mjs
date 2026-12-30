@@ -22,6 +22,7 @@ for(const name of ['catalog','clips','media','levels','totals','icons']){
  add(path,JSON.stringify(datasets[name]));
 }
 const {catalog,media,clips}=datasets;
+assert(!catalog.localCatalog && !catalog.internal && clips.every(x=>!x.previewSrc && !x.internal), 'Private catalogs must stay offline');
 const keys=new Set(catalog.nodes.map(n=>n.key));
 assert.equal(keys.size,catalog.nodes.length);
 assert(catalog.nodes.every(n=>!n.desc),'Public examples omit original plot descriptions');

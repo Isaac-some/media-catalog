@@ -13,6 +13,12 @@ const castOf = (n) => [...(n?.actors || []), ...(n?.guests || [])];
 const distinctCast = (a) => Array.from(new Map(a.map((i) => [i.id || i.name, i])).values());
 // 人物编号是身份依据。只为同名异人的候选生成带编号的显示名。
 const duplicatePeople = new Map();
+if (localCatalog)
+  for (const n of DATA.nodes)
+    for (const field of ['actors', 'guests']) {
+      n[field] = (n[field] || []).filter((a) => a?.name || a?.en);
+      for (const a of n[field]) if (!a.name) a.name = a.en;
+    }
 for (const node of DATA.nodes)
   for (const a of castOf(node)) {
     if (a.name && a.id) {
@@ -22,7 +28,7 @@ for (const node of DATA.nodes)
   }
 for (const node of DATA.nodes)
   for (const a of castOf(node)) {
-    if (duplicatePeople.get(a.name)?.size > 1) {
+    if (a.id && duplicatePeople.get(a.name)?.size > 1) {
       const original = a.name;
       a.name = original + '（编号 ' + a.id + '）';
       if (a.en === original) a.en = '';
@@ -59,6 +65,7 @@ const matchedEps = (w, name = st.actorNames[0]) =>
       (st.zGroup === 'guest' && name === st.actorNames[0] ? isGuest(n, name) : hasDirect(n, name)),
   );
 function actorSort(list) {
+  if (localCatalog) return list;
   const priority = ['唐人街探案', '狂飙', '隐秘的角落', '奇迹'];
   const rank = (w) => priority.indexOf(w.name) + 1 || 99;
   return list.sort((a, b) => rank(a) - rank(b));
@@ -143,65 +150,49 @@ function creditInfo(n) {
     '<p class="subtle">这里只列本库实际收到的名单记录，未列出的集不能据此判断。名单也无法说明画面里有哪些人。</p>'
   );
 }
-function relationship(n) {
-  if (!actorMode() || !st.actorNames.every((name) => hasActor(n.show, name))) return '';
-  if (st.sameEpisode && !st.inventory) {
-    const eps = n.deep.filter((e) => e.lv === 2 && st.actorNames.every((a) => hasDirect(e, a)));
-    if (!eps.length) return '';
-    return (
-      '<div class="actorLine"><b>' +
-      esc(st.actorNames.join('、')) +
-      '</b><span>同集名单 · ' +
-      esc(seriesRanges(eps)) +
-      '</span><span class="sp"></span>' +
-      btn('credits:' + n.key, '查看名单', 'textBtn') +
-      '</div>'
-    );
-  }
-  const rows = localCredits(n, st.actorNames[0]);
-  if (!rows.length) return '';
-  const desc = rows.map((r) => r[0] + (r[1] && n.lv < 2 ? ' · ' + r[1] : '')).join('　');
-  return (
-    '<div class="actorLine"><b>' +
-    esc(st.actorNames[0]) +
-    '</b><span>' +
-    esc(desc) +
-    '</span><span class="sp"></span>' +
-    btn('credits:' + n.key, '查看名单' + ic('ChevronRight', 13), 'textBtn') +
-    '</div>'
-  );
-}
-function actorBar(matched, n) {
+function scopeContext(n) {
   if (!actorMode()) return '';
-  let tip = st.inventory
-    ? '包含未按演员命中的其他集和素材。切换视图不会改变已选清单。'
-    : st.zGroup === 'guest'
-      ? '只匹配单集客串名单，剧和季用来表示归属。'
-      : '演员名单记录到哪一层，就展示到哪一层。仅剧演员表有记录时，不会带出整剧的素材。';
-  if (!st.inventory && st.actorNames.length > 1)
-    tip = '按' + esc(st.actorNames[0]) + '的名单记录查找。其他演员用来筛选同一部剧，可能出现在不同集。';
-  if (
-    !st.sameEpisode &&
-    !st.inventory &&
-    n &&
-    st.actorNames.every((name) => hasActor(n.show, name)) &&
-    !matchedEps(n.show).length
-  )
-    tip = '仅在剧演员表中找到记录。可以查看全剧库存，其他集不会自动计入。';
-  if (st.sameEpisode && !st.inventory) tip = '只看所选演员都有单集名单记录的集。';
-  if (related.length) tip = '没有可直接匹配的' + kindFor(st) + '。下方另列关联剧目的库存，供你逐张核对。';
+  const names = st.actorNames,
+    multi = names.length > 1;
+  let evidence = '';
+  if (n && !st.inventory) {
+    const rows = localCredits(n, names[0]);
+    const hits = st.sameEpisode
+      ? n.deep.filter((e) => e.lv === 2 && names.every((a) => hasDirect(e, a)))
+      : [];
+    evidence = st.sameEpisode
+      ? hits.length
+        ? '同集名单 · ' + seriesRanges(hits)
+        : '无同集名单记录'
+      : rows
+          .filter((r) => st.zGroup !== 'guest' || r[0].includes('客串'))
+          .map(([kind, range]) => [kind, range].filter(Boolean).join(' · '))
+          .join('　');
+    if (!evidence) evidence = '本层暂无对应名单记录';
+  }
+  if (st.inventory) evidence = '已放宽演员范围，其他筛选条件仍生效';
+  else if (related.length) evidence = '未直接命中' + kindFor(st) + '，下方列出关联剧目的库存，供手动核对';
+  else if (multi && !st.sameEpisode)
+    evidence += (evidence ? '　' : '') + '按' + names[0] + '的记录检索，其他演员只需在同一部剧中';
+  else if (!n)
+    evidence = st.sameEpisode
+      ? '按同一集的名单匹配'
+      : st.zGroup === 'guest'
+        ? '只查单集客串名单'
+        : '只看有名单记录的剧和集';
   return (
-    '<div class="scopeBar ' +
-    (st.inventory ? 'inventory' : '') +
-    '"><div><b>' +
-    (st.inventory ? '全剧库存' : '检索命中') +
-    '</b><span>' +
-    tip +
-    '</span></div>' +
-    (st.actorNames.length > 1 && !st.inventory
-      ? btn('verSame', st.sameEpisode ? '切回同剧' : '仅看同集', 'filterBtn')
-      : '') +
-    btn('inventory', st.inventory ? '返回检索命中' : '查看全剧库存', 'filterBtn') +
+    '<div class="scopeContext' +
+    (st.inventory ? ' expanded' : '') +
+    '">' +
+    ic('Users', 15) +
+    '<span>' +
+    (n && !st.inventory ? '<b>' + esc(names.join('、')) + '</b>　' : '') +
+    esc(evidence) +
+    '</span>' +
+    (n ? btn('credits:' + n.key, '查看名单', 'textBtn') : '') +
+    '<span class="sp"></span>' +
+    (multi && !st.inventory ? btn('verSame', st.sameEpisode ? '切回同剧' : '仅看同集', 'textBtn') : '') +
+    btn('inventory', st.inventory ? '恢复演员范围' : '放宽演员范围', 'textBtn') +
     '</div>'
   );
 }
@@ -211,7 +202,7 @@ function suggestionsForActor() {
   const plays = works.filter(
     (w) =>
       seed?.ids?.includes(w.key) &&
-      (!st.year || w.date.startsWith(st.year)) &&
+      (!st.year || w.date?.startsWith(st.year)) &&
       (st.zGroup !== 'guest' || matchedEps(w).length),
   );
   const co = new Map();
@@ -245,6 +236,8 @@ function changePair(p) {
   render();
 }
 function pageHeader(matched) {
+  if (localCatalog && !actorMode())
+    return '<div class="pageTitle"><h1>影视资源</h1><span>' + works.length + ' 部剧</span></div>';
   if (!actorMode())
     return (
       '<div class="pageTitle"><h1>影视资源</h1><span>' +
@@ -256,7 +249,8 @@ function pageHeader(matched) {
   const co = suggestionsForActor(),
     names = st.actorNames,
     lead = names[0];
-  const pins = uniq([...names.slice(1), '高叶', '李健', '王骁', '荣梓杉', '周一围', ...co.map((a) => a.name)])
+  const priority = localCatalog ? [] : ['高叶', '李健', '王骁', '荣梓杉', '周一围'];
+  const pins = uniq([...names.slice(1), ...priority, ...co.map((a) => a.name)])
     .map((v) => co.find((a) => a.name === v))
     .filter(Boolean)
     .slice(0, 5);
@@ -271,7 +265,10 @@ function pageHeader(matched) {
     )
     .join('');
   const title = names.map(esc).join(' × ') + (st.zGroup === 'guest' ? ' · 单集客串名单' : '');
-  const face = lead === '张颂文' && records.T0201?.person === '张颂文' ? media('T0201', 'avatar') : '';
+  const portrait = localCatalog
+    ? DATA.files.find((f) => personHit(f))?.id
+    : lead === '张颂文' && records.T0201?.person === '张颂文' && 'T0201';
+  const face = portrait ? media(portrait, 'avatar') : '';
   return (
     '<div class="zTop">' +
     face +
@@ -339,7 +336,7 @@ function showCard(n) {
       '<span class="shade"></span><div class="over"><h2>' +
       esc(n.name) +
       '</h2><span>' +
-      esc([n.date.slice(0, 4), n.genres.slice(0, 2).join(' / ')].filter(Boolean).join('　')) +
+      esc([n.date?.slice(0, 4), n.genres?.slice(0, 2).join(' / ')].filter(Boolean).join('　')) +
       '</span></div>',
     'cover',
     n.name,
@@ -488,6 +485,17 @@ function filmCsv() {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 function help() {
+  if (localCatalog)
+    return openPanel(
+      'pop',
+      head('数据说明') +
+        '<div class="mBody about"><h3>当前目录</h3><p>已载入 ' +
+        works.length +
+        ' 部剧。数量只统计本次提供的资料与文件。没有单集演员记录时，无法判断演员是否参演该集。</p>' +
+        '<h3>组合检索</h3><p>输入剧名、演员或原件编号，点击候选词条继续添加条件，再点「搜索」。演员名单仅说明收录的参演信息，无法判断某张剧照中是否有本人。</p>' +
+        '<h3>选择文件</h3><p>勾选文件只选中该文件。勾选整集会包含该集资料和所有下级资源。要保留筛选范围，请用「全选当前结果」。</p>' +
+        '<h3>导出</h3><p>打开「已选清单」核对已选内容，再选择所需字段。导出的清单不包含原文件。</p></div>',
+    );
   openPanel(
     'pop',
     head('样本与统计说明') +

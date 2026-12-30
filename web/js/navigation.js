@@ -71,30 +71,38 @@ function tree() {
     return s;
   }
   html +=
-    btn('z:all', ic('Search', 14) + '<span>搜索张颂文</span>', 'treeRow shortcut actorShortcut') +
+    (localCatalog
+      ? ''
+      : btn('z:all', ic('Search', 14) + '<span>搜索张颂文</span>', 'treeRow shortcut actorShortcut')) +
     '<div class="treeSub">剧名<span>' +
     (related.length ? '关联素材' : st.inventory ? '库存条数' : '命中条数') +
     '</span></div>' +
     works
       .filter(
-        (w) => (!st.query.startsWith('shows=') || matchesWork(w)) && (!st.year || w.date.startsWith(st.year)),
+        (w) => (!st.query.startsWith('shows=') || matchesWork(w)) && (!st.year || w.date?.startsWith(st.year)),
       )
       .map(sub)
       .join('') +
     (st.query.startsWith('shows=')
       ? btn('home', '查看完整目录 · ' + works.length + ' 部', 'textBtn showDirectory')
       : '') +
-    '<div class="treeSub">常用检索</div>' +
-    [
-      ['videoHub', 'MP4 视频'],
-      ['wide', '宽度 ≥ 1920 的剧照'],
-      ['z:guest', '张颂文 · 单集客串名单'],
-      ['example', '狂飙 · 第一季第 1 集'],
-    ]
-      .map(([k, title]) => btn(k, ic('Search', 14) + '<span>' + title + '</span>', 'treeRow shortcut'))
-      .join('') +
+    (localCatalog
+      ? ''
+      : '<div class="treeSub">常用检索</div>' +
+        [
+          ['videoHub', 'MP4 视频'],
+          ['wide', '宽度 ≥ 1920 的剧照'],
+          ['z:guest', '张颂文 · 单集客串名单'],
+          ['example', '狂飙 · 第一季第 1 集'],
+        ]
+          .map(([k, title]) => btn(k, ic('Search', 14) + '<span>' + title + '</span>', 'treeRow shortcut'))
+          .join('')) +
     '</div>' +
-    btn('help', ic('Database', 16) + works.length + ' 部剧 · 样本说明' + ic('Info', 15), 'dataNote');
+    btn(
+      'help',
+      ic('Database', 16) + works.length + ' 部剧 · ' + (localCatalog ? '数据说明' : '样本说明') + ic('Info', 15),
+      'dataNote',
+    );
   nav.innerHTML = html;
   if (prev) $('.navScroll').scrollTop = prev;
 }

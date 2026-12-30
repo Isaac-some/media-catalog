@@ -9,7 +9,7 @@ function vbTrayLink(d) {
   return btn(
     'vbTray',
     ic('SlidersHorizontal', 16) +
-      '<b>批量选择正片版本</b><span>' +
+      '<b>选择正片版本</b><span>' +
       nf(uniq(films.map((u) => u.node)).length) +
       ' 集 · ' +
       nf(uniq(films.map((u) => u.id)).length) +
@@ -82,7 +82,7 @@ function vbOpen(n = null, fromTray = false) {
           ([, rows]) => rows.length === old.length && rows.every((x) => st.picked.has(expUseId(x))),
         )?.[0]
       : '';
-  const mode = selected ? 'uniform' : !old.length || inResult.length === keys.length ? 'all' : '';
+  const allPicked = old.length > 0 && inResult.length === keys.length;
   const name = fromTray
     ? '已选正片 · ' + (titles.length === 1 ? titles[0].name : nf(titles.length) + ' 部剧')
     : n
@@ -102,7 +102,7 @@ function vbOpen(n = null, fromTray = false) {
   const scope =
     '<details class="vbRange"><summary class="vbScope"><b>' +
     esc(name) +
-    '</b><span>共 ' +
+    '</b><span>当前范围 ' +
     nf(episodes.length) +
     ' 集</span><small>查看集号 ' +
     ic('ChevronDown', 14) +
@@ -111,21 +111,9 @@ function vbOpen(n = null, fromTray = false) {
     '</ul></details>';
   const note = fromTray
     ? '只调整已选正片所在的集，可改选库内其他版本。已选资料、图片和预告片等保持不变。'
-    : '按当前检索条件选择正片。统一指定版本时，会移除这些集已选的其他正片版本。其他集和其他素材不受影响。';
+    : '选择一种规格，统一用于当前范围内的集。缺少的集会列出，不会用其他规格补齐。';
+  const partial = n && !fromTray && !verCoverage(n).known;
   const allLabel = fromTray ? '这些集的所有正片版本' : '符合当前检索条件的所有正片版本';
-  const option = (v, caption, detail, disabled = false) =>
-    '<label class="vbMode"><input type="radio" name="vbMode" value="' +
-    v +
-    '"' +
-    (mode === v ? ' checked' : '') +
-    (disabled ? ' disabled' : '') +
-    '><span><b>' +
-    caption +
-    '</b><small>' +
-    detail +
-    '</small></span>' +
-    (v === 'all' ? '<em>' + nf(uniq(films.map((x) => x.id)).length) + ' 份</em>' : '') +
-    '</label>';
   const versions = options
     .map(([spec, rows]) => {
       const count = uniq(rows.map((x) => x.node)).length;
@@ -150,16 +138,16 @@ function vbOpen(n = null, fromTray = false) {
     scope +
     '<p class="vbNote">' +
     note +
+    (partial ? ' 本批集数未核齐，以下只统计已收录的集。' : '') +
     '</p><div class="vbOptions">' +
-    option('all', '全部版本', allLabel) +
-    option(
-      'uniform',
-      '统一指定版本',
-      options.length ? '选定一种规格，缺少时不自动替换。' : '暂无可统一选择的规格。',
-      !options.length,
-    ) +
     (versions ? '<div class="vbVersions">' + versions + '</div>' : '') +
-    '</div>';
+    '<label class="vbMode"><input type="radio" name="vbVersion" value="all"' +
+    (allPicked ? ' checked' : '') +
+    '><span><b>全部版本</b><small>' +
+    allLabel +
+    '</small></span><em>' +
+    nf(films.length) +
+    ' 份</em></label></div>';
   const unknown = films.filter((x) => !vbSpec(x)).length;
   const info = unknown
     ? '<p class="vbNote">有 ' +
@@ -173,27 +161,20 @@ function vbOpen(n = null, fromTray = false) {
     '</div>';
   openPanel(
     'vbPanel',
-    head('批量选择正片版本').replace('data-act="close"', 'data-act="vbCancel"') +
+    head('选择正片版本').replace('data-act="close"', 'data-act="vbCancel"') +
       '<div class="mBody">' +
       body +
       info +
       '<div id="vbGap"></div></div>' +
       footer,
   );
-  const uniform = $('.vbPanel [name=vbMode][value=uniform]');
-  $('.vbPanel .vbOptions').onchange = (event) => {
-    if (event.target.name === 'vbVersion') uniform.checked = true;
-    else if (!uniform.checked) {
-      for (const r of $$('.vbPanel [name=vbVersion]')) r.checked = false;
-    } else if (options.length === 1) $('.vbPanel [name=vbVersion]').checked = true;
-    vbRefresh();
-  };
+  $('.vbPanel .vbOptions').onchange = vbRefresh;
   vbRefresh();
 }
 function vbRefresh() {
   const b = vbSession;
-  const mode = $('.vbPanel [name=vbMode]:checked')?.value;
   const spec = $('.vbPanel [name=vbVersion]:checked')?.value;
+  const mode = !spec ? '' : spec === 'all' ? 'all' : 'uniform';
   const selected = mode === 'all' ? b.films : mode === 'uniform' && spec ? b.grouped.get(spec) : [];
   const covered = new Set(selected.map((x) => x.node));
   const missing = b.episodes.filter((n) => !covered.has(n));
@@ -209,7 +190,7 @@ function vbRefresh() {
     ? '选中 ' + nf(covered.size) + ' 集 · ' + nf(b.count) + ' 份正片'
     : mode
       ? '请选择统一规格'
-      : '请选择处理方式';
+      : '请选择正片版本';
   let detail = '';
   if (b.count && missing.length) {
     detail =

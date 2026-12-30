@@ -119,10 +119,10 @@ let fldSaved = new Set(),
   fldDraft,
   fldListPosition = 0;
 function fldOptions(d) {
-  const video = d.uses.some((u) => u.tos);
+  const address = d.uses.some(expAddress);
   return fldGroups.map(([group, names]) => [
     group,
-    names.filter((k) => (video || k !== 'TOS 地址') && (k !== '特殊格式' || d.uses.some((u) => u.edition))),
+    names.filter((k) => (address || k !== 'TOS 地址') && (k !== '特殊格式' || d.uses.some((u) => u.edition))),
   ]);
 }
 function fldChosen(d, settings = fldSaved) {
@@ -243,29 +243,23 @@ function fieldDownload(d, csv) {
       .map((label) => ({ label, i: head.indexOf(label) }));
     const extra = Object.keys(fldExtra).filter((k) => keys.has(k));
     const labels = [...columns.map((c) => c.label), ...extra];
-    const quote = (v) =>
-      '"' +
-      String(v ?? '')
-        .replace(/^(?=[=+@\-\t\r])/, "'")
-        .replaceAll('"', '""') +
-      '"';
     const lines = rows.map((r, i) => {
       const path = family(i < d.uses.length ? d.uses[i].node : d.lone[i - d.uses.length]);
       return [...columns.map((c) => r[c.i]), ...extra.map((k) => fldExtra[k](path))];
     });
-    return '\ufeff' + [labels, ...lines].map((line) => line.map(quote).join(',')).join('\r\n');
+    return '\ufeff' + [labels, ...lines].map((line) => line.map(expQuote).join(',')).join('\r\n');
   }
   // 自定义导出只从白名单取值，防止原始来源对象中夹带未选字段。
   const raw = JSON.parse(expJSON(d)),
-    records = {},
-    files = {};
+    records = Object.create(null),
+    files = Object.create(null);
   function pick(item, map) {
     const result = {};
     for (const [k, label] of Object.entries(map)) if (label === true || keys.has(label)) result[k] = item[k];
     return result;
   }
-  for (const [id, item] of Object.entries(raw.资源资料)) {
-    const n = d.nodes.get(id);
+  for (const n of d.nodes.values()) {
+    const id = expNodeId(n), item = raw.资源资料[id];
     records[id] = pick(item, {
       父级资源编号: true,
       资源类型: '记录类型',
@@ -283,7 +277,7 @@ function fieldDownload(d, csv) {
       集演员表: '集演员表',
       单集客串名单: '单集客串名单',
     });
-    if (keys.has('完整归属') && d.direct.has(id)) records[id].完整归属 = expPath(n);
+    if (keys.has('完整归属') && d.direct.has(n.key)) records[id].完整归属 = expPath(n);
   }
   for (const [id, item] of Object.entries(raw.原件信息))
     files[id] = pick(item, {

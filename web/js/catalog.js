@@ -1,4 +1,5 @@
 'use strict';
+const localCatalog = DATA.localCatalog === true;
 const main = $('#main'),
   modal = $('#modal'),
   nav = $('#side'),
@@ -47,6 +48,8 @@ const full = (n) => family(n).map(label).join(' / '),
 const fits = (w, v, op) =>
   !v || (!!w && { '≥': w >= v, '>': w > v, '=': w === v, '≤': w <= v, '<': w < v }[op]);
 for (let n of DATA.nodes) {
+  for (const field of ['date', 'name', 'alt', 'imdb', 'desc']) n[field] ??= '';
+  for (const field of ['actors', 'guests', 'genres']) n[field] ??= [];
   if (levelData[n.key]?.IMDb编号) n.imdb = levelData[n.key].IMDb编号;
   const lv = n.key.split('_').length - 2,
     parent = lv ? nodes[n.key.slice(0, n.key.lastIndexOf('_'))] : null;
@@ -69,7 +72,9 @@ for (const u of [...DATA.files, ...CLIP_INFO]) {
   let n = nodes[u.key],
     x = records[u.id];
   u.node = n;
-  if (u.demo) u.tos = 'tos://demo-video-library/' + u.key + '/' + u.id + '.' + u.fmt;
+  u.fmt = String(u.fmt || '').toLowerCase();
+  if (u.demo && localCatalog) u.preview = u.previewSrc || '';
+  if (u.demo && !localCatalog) u.tos = 'tos://demo-video-library/' + u.key + '/' + u.id + '.' + u.fmt;
   if (!x) {
     x = records[u.id] = { ...u, name: (u.person || u.kind) + ' · ' + u.id, uses: [] };
     all.push(x);
@@ -83,13 +88,13 @@ for (const n of DATA.nodes.slice().reverse()) {
   n.files = n.deep.filter((x) => !x.isNode);
   n.cover =
     n.lv === 0
-      ? n.key === 'tv_1396'
+      ? !localCatalog && n.key === 'tv_1396'
         ? 'B0026'
         : n.back
       : n.lv === 1
-        ? n.direct.find((x) => x.kind === '海报')?.id || n.poster
+        ? n.poster || n.direct.find((x) => x.kind === '海报' && IMAGES[x.id])?.id
         : n.direct.find((x) => x.kind === '剧照' && x.id === n.still)?.id ||
-          n.direct.find((x) => x.kind === '剧照')?.id;
+          n.direct.find((x) => x.kind === '剧照' && IMAGES[x.id])?.id;
   n.cover = n.cover || (n.lv === 2 ? '' : n.show.back || n.show.poster);
 }
 
@@ -104,6 +109,7 @@ const clean = () => ({
   actorNames: [],
   parseError: '',
   inventory: false,
+  episodeAll: false,
   q: '',
   raw: null,
   omitSeasonAt: '',
@@ -319,9 +325,12 @@ function planSummary(plan) {
 let related = [],
   rosterList = [];
 const usingRelated = (x) => !shownHits.length && related.includes(x);
-const shownUses = (x) => activeUses(x, usingRelated(x) ? { ...st, inventory: true } : st);
+const shownUses = (x) =>
+  st.episodeAll && st.node?.lv === 2
+    ? x.uses.filter((u) => u.node === st.node)
+    : activeUses(x, usingRelated(x) ? { ...st, inventory: true } : st);
 const sorted = (arr) => {
-  const priority = ['B0574', 'T0117', 'T0026', 'B0283', 'T0078', 'T0001', 'B0102'];
+  const priority = localCatalog ? [] : ['B0574', 'T0117', 'T0026', 'B0283', 'T0078', 'T0001', 'B0102'];
   const rank = (x) => (priority.includes(x.id) ? priority.indexOf(x.id) : 20);
   return arr
     .slice()
@@ -344,7 +353,8 @@ function poster(x) {
   if (x.previewId || IMAGES[x.id]) return x.previewId || x.id;
   const art = x.node.direct.filter((f) => f.kind === '剧照');
 
-  if (x.kind === '短视频') return x.node.show.children[0].cover;
+  if (localCatalog) return '';
+  if (x.kind === '短视频') return x.node.show.children[0]?.cover || x.node.cover;
   if (x.kind === '正片' && art.length > 1 && x.quality?.startsWith('1080')) return art[1].id;
   return x.node.cover;
 }
