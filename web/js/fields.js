@@ -216,7 +216,7 @@ function fieldAction(a, p) {
       if (!fldChosen(expOpen, fldDraft).length) return true;
       fldSaved = new Set(fldChosen(expOpen, fldDraft));
     }
-    tray(fldListPosition);
+    drawExport(fldListPosition);
     return true;
   }
   const options = fldOptions(expOpen).flatMap((g) => g[1]);
@@ -244,7 +244,7 @@ function fieldDownload(d, csv) {
     const extra = Object.keys(fldExtra).filter((k) => keys.has(k));
     const labels = [...columns.map((c) => c.label), ...extra];
     const lines = rows.map((r, i) => {
-      const path = family(i < d.uses.length ? d.uses[i].node : d.lone[i - d.uses.length]);
+      const path = family(i < d.uses.length ? d.uses[i].node : d.docs[i - d.uses.length]);
       return [...columns.map((c) => r[c.i]), ...extra.map((k) => fldExtra[k](path))];
     });
     return '\ufeff' + [labels, ...lines].map((line) => line.map(expQuote).join(',')).join('\r\n');

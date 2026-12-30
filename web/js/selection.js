@@ -14,31 +14,74 @@ function selBranch(n) {
     selGroups.set(n.key, [n.key, ...selDirect.get(n.key), ...n.children.flatMap(selBranch)]);
   return selGroups.get(n.key);
 }
-function selKeys(x, owner, usage) {
-  if (x.isNode) return selBranch(x);
-  const available = shownUses(x);
-  // 集卡中的视频可在「集」分类下单独勾选，此时它并非当前分类的直接命中。
-  const onScreen = available.length ? available : x.uses;
-  return uniq(
-    onScreen.filter((u) => (!owner || u.node.key === owner) && (!usage || u.kind === usage)).map(expUseId),
-  );
+// 浏览库存、播放预览和翻页不扩大默认导出范围。按用途筛选，避免跨集复用的文件带出其他集。
+let resultKeys = new Set(),
+  visibleKeys = new Set();
+function updateResultKeys() {
+  const query = st.inventory ? { ...st, inventory: false } : st;
+  resultKeys = new Set();
+  for (const x of shownHits) {
+    if (x.isNode) {
+      if (query === st || valid(x, query.node, query.tab, query)) resultKeys.add(x.key);
+    } else for (const u of activeUses(x, query)) resultKeys.add(expUseId(u));
+  }
+  // 放宽范围后手动勾选的文件可以导出。只打开预览不改变命中。
+  if (st.episodeAll && st.node?.lv === 2) visibleKeys = new Set(selBranch(st.node));
+  else if (st.inventory || related.length) {
+    visibleKeys = new Set(
+      [...shownHits, ...related].flatMap((x) => (x.isNode ? [x.key] : shownUses(x).map(expUseId))),
+    );
+  } else visibleKeys = resultKeys;
 }
 function selHere() {
-  return uniq(shownHits.flatMap((x) => (x.isNode ? [x.key] : activeUses(x).map(expUseId))));
+  return [...resultKeys];
 }
-function selCount(keys) {
+function selKeys(b) {
+  const x = records[b.dataset.pick];
+  if (x.isNode) {
+    // 平铺/列表每行就是一条资料。目录、分组卡片、页头选择分组下的命中。
+    const leaf = st.mode !== 'A' && b.classList.contains('markPick');
+    return (leaf ? [x.key] : selBranch(x)).filter((key) => resultKeys.has(key));
+  }
+  const { owner, usage } = b.dataset;
+  return uniq(
+    shownUses(x)
+      .filter((u) => (!owner || u.node.key === owner) && (!usage || u.kind === usage))
+      .map(expUseId),
+  );
+}
+function resultSelection() {
+  return new Set([...st.batch].filter((k) => visibleKeys.has(k)));
+}
+function resultScope() {
+  const selected = resultSelection();
+  const keys = selected.size ? selected : resultKeys;
+  return { keys, selected: !!selected.size, total: selTotals(keys).count };
+}
+function selCount(keys, picks = st.picked) {
   let hits = 0;
-  for (const k of keys) if (st.picked.has(k)) hits++;
+  for (const k of keys) if (picks.has(k)) hits++;
   return hits;
 }
-function selState(keys) {
-  const n = selCount(keys);
+function selState(keys, picks = st.picked) {
+  const n = selCount(keys, picks);
   return !n ? 'false' : n === keys.length ? 'true' : 'mixed';
 }
+// 同一批结果的下钻和返回共用勾选。取消本次全选时保留其他检索已选的同一文件。
+function selectionBatches() {
+  return new Set([st.batch, ...st.history.map((state) => state.batch)]);
+}
 function selChange(keys, add) {
-  for (const k of keys)
-    if (add) st.picked.add(k);
-    else st.picked.delete(k);
+  const others = add ? [] : [...selectionBatches()].filter((batch) => batch !== st.batch && batch.size);
+  for (const k of keys) {
+    if (add) {
+      st.picked.add(k);
+      st.batch.add(k);
+    } else {
+      st.batch.delete(k);
+      if (!others.some((batch) => batch.has(k))) st.picked.delete(k);
+    }
+  }
 }
 function selTotals(keys = st.picked) {
   const files = new Set(),
@@ -75,18 +118,28 @@ function pickStatus() {
   const t = selTotals();
   const size = t.count;
   const trayControl = $('#tray');
-  trayControl.innerHTML = ic('ListChecks', 18) + '<span>已选清单</span><b>' + nf(size) + '</b>';
-  trayControl.title = '已选 ' + nf(t.docs) + ' 条资料、' + nf(t.files) + ' 份文件';
+  const scope = resultScope();
+  const other = st.picked.size > (scope.selected ? scope.keys.size : 0);
+  trayControl.innerHTML =
+    ic('ListChecks', 18) + '<span>' + (other ? '累计清单' : '已选清单') + '</span><b>' + nf(size) + '</b>';
+  trayControl.title =
+    '跨检索累计勾选 ' + nf(t.docs) + ' 条资料、' + nf(t.files) + ' 份文件。结果页只导出当前范围。';
   const action = $('#main [data-act="export"]');
   if (action) {
-    action.disabled = !size;
-    action.title = size ? '核对已选范围和导出字段' : '请先勾选剧、季、集或文件';
-    action.innerHTML = ic('Download', 16) + '导出已选' + (size ? ' (' + nf(size) + ')' : '');
+    action.disabled = !scope.total;
+    action.title = !scope.total
+      ? '当前范围没有直接命中或手动勾选的内容'
+      : scope.selected
+        ? '只导出本次在当前范围勾选的内容'
+        : '未勾选，按当前分类平铺导出全部命中，包含未加载的结果';
+    action.innerHTML =
+      ic('Download', 16) + (scope.selected ? '导出已选' : '导出命中') + ' (' + nf(scope.total) + ')';
   }
   const bulk = $('#main [data-act="selHere"]');
   if (bulk) {
     const keys = selHere(),
-      state = selState(keys);
+      state = selState(keys, st.batch);
+    bulk.disabled = !keys.length;
     bulk.setAttribute('aria-checked', state);
     bulk.innerHTML =
       '<i class="selBox">' +
@@ -94,23 +147,25 @@ function pickStatus() {
       '</i>' +
       (state === 'true'
         ? '取消全选'
-        : groups.includes(kindFor(st))
-          ? '全选当前' + kindFor(st) + '资料'
-          : '全选当前结果');
-    bulk.title = '只切换当前分类里的 ' + nf(shownHits.length) + ' 条结果，包含未加载的结果。保留其他已选项。';
+        : kindFor(st) === '全部'
+          ? '全选当前命中'
+          : '全选' + kindFor(st) + (groups.includes(kindFor(st)) ? '资料' : ''));
+    bulk.title = '只切换当前范围内的 ' + nf(selTotals(keys).count) + ' 条命中，包含未加载的结果。';
   }
   for (const b of $$('[data-record]')) {
-    const selected = st.picked.has(b.dataset.record);
+    const selected = st.batch.has(b.dataset.record);
     b.setAttribute('aria-pressed', selected);
     b.innerHTML = ic(selected ? 'Check' : 'Plus', 15) + (selected ? '已加入' : '加入清单');
   }
   for (const b of $$('[data-pick]')) {
     const x = records[b.dataset.pick],
-      keys = selKeys(x, b.dataset.owner, b.dataset.usage),
-      state = selState(keys);
+      keys = selKeys(b),
+      state = selState(keys, st.batch);
     const yes = state === 'true',
       some = state === 'mixed';
+    // 其他版本可预览，只有当前分类内的文件才提供勾选。
     b.disabled = !keys.length;
+    if (b.closest('.clipViewer')) b.hidden = !keys.length;
     b.classList.toggle('picked', yes || some);
     b.classList.toggle('partial', some);
     b.setAttribute('aria-checked', state);
@@ -119,8 +174,8 @@ function pickStatus() {
     const title = x.isNode
       ? (yes ? '取消选择' : some ? '补选' : '选择') +
         name +
-        ' · 包含本层资料和所有下级，共 ' +
-        nf(x.deep.length) +
+        ' · 当前范围命中 ' +
+        nf(selTotals(keys).count) +
         ' 条'
       : (yes ? '取消选择 ' : '选择 ') + name;
     b.title = title;
@@ -136,18 +191,14 @@ function pickStatus() {
         b.innerHTML = ic(yes ? 'Check' : 'Plus', 15) + (yes ? '已选此版本' : '选择此版本');
         continue;
       }
-      const part = x.isNode ? selKinds[x.lv] : '文件';
+      const caption = x.isNode ? '命中项' : '文件';
+      if (!keys.length && x.isNode) {
+        b.textContent = '无直接命中';
+        continue;
+      }
       b.innerHTML =
         (some ? selIcon(state) : ic(yes ? 'Check' : 'Plus', 15)) +
-        (yes
-          ? x.isNode
-            ? '已选' + part
-            : '已选文件'
-          : some
-            ? '部分已选'
-            : x.isNode
-              ? '选' + part
-              : '选择文件');
+        (some ? '部分已选' : yes ? '已选' + caption : '选择' + caption);
     } else b.innerHTML = selIcon(state);
   }
 }
@@ -161,63 +212,30 @@ function selToast(s) {
 }
 function togglePick(b) {
   const x = records[b.dataset.pick],
-    keys = selKeys(x, b.dataset.owner, b.dataset.usage);
-  const add = selState(keys) !== 'true';
-  if (x.lv === 2 && add && !modal.open) {
-    const here = new Set(selHere());
-    if (keys.some((key) => !st.picked.has(key) && !here.has(key))) return episodeConfirm(x);
-  }
+    keys = selKeys(b);
+  const add = selState(keys, st.batch) !== 'true';
   selChange(keys, add);
   pickStatus();
   if (x.isNode && !modal.open) {
-    const t = selTotals(keys),
-      here = new Set(selHere()),
-      extra = selTotals(keys.filter((k) => !here.has(k))).count;
-    selToast(
-      (add ? '已选' : '已取消') +
-        selKinds[x.lv] +
-        ' · ' +
-        nf(t.docs) +
-        ' 条资料、' +
-        nf(t.files) +
-        ' 份文件' +
-        (add && extra ? '（含当前结果外的 ' + nf(extra) + ' 条）' : ''),
-    );
+    selToast((add ? '已选中' : '已取消') + full(x) + ' 的 ' + nf(selTotals(keys).count) + ' 条命中');
   }
 }
-// 始终从清单构造本次下载。切换分类、检索、视图和返回不会改写选择。
-function selectedData() {
+// 直接命中的剧、季、集各占一行。仅用于说明文件归属的父级保存在共享资料中。
+function selectedData(keys = st.picked, scope = '已选清单') {
   const direct = new Map(),
     files = new Map(),
     info = new Map(),
-    uses = [],
-    covered = new Set();
-  // 保持原目录顺序。同一个文件的多个用途分别保留，原件只计一份。
+    uses = [];
   for (const w of works)
     for (const key of selBranch(w)) {
-      if (!st.picked.has(key)) continue;
+      if (!keys.has(key)) continue;
       const u = selUses.get(key),
         n = u ? u.node : nodes[key];
       if (u) {
         files.set(u.id, u);
         uses.push(u);
       } else direct.set(key, n);
-      for (const p of family(n)) {
-        info.set(p.key, p);
-        if (u) covered.add(p.key);
-      }
+      for (const p of family(n)) info.set(p.key, p);
     }
-  const lone = [...direct.values()].filter((n) => !covered.has(n.key));
-  return { direct, files, uses, nodes: info, lone, picked: true };
+  return { direct, files, uses, nodes: info, docs: [...direct.values()], scope };
 }
-function selTick(act, keys, title) {
-  const state = selState(keys);
-  return btn(
-    act,
-    '<i class="selBox">' + selIcon(state) + '</i>',
-    'selTick',
-    title,
-    'role="checkbox" aria-checked="' + state + '"',
-  );
-}
-// 仅在确认时写入清单。作用范围为打开弹窗时的正片用途，保留其他勾选。

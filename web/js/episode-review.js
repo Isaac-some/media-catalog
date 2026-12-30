@@ -152,7 +152,7 @@ function episodePanel(n) {
   let content = '';
   if (st.episodeAll)
     content +=
-      '<p class="scopeNotice">正在查看本集全部资料和文件，包含检索条件外的内容。只有选中的项目会导出。</p>';
+      '<p class="scopeNotice">正在查看本集全部资料和文件，包含检索条件外的内容。未勾选时只导出检索命中。</p>';
   if (videos.length) {
     const lines = videos
       .flatMap(({ file, uses }) => uses.map((usage) => ({ file, usage })))
@@ -227,9 +227,9 @@ function episodePanel(n) {
 
 function episodeConfirm(n) {
   const keys = selBranch(n),
-    all = selState(keys) === 'true';
+    all = selState(keys, st.batch) === 'true';
   const current = new Set(selHere());
-  const pending = keys.filter((k) => st.picked.has(k) === all);
+  const pending = keys.filter((k) => st.batch.has(k) === all);
   const outside = selTotals(pending.filter((k) => !current.has(k))).count;
   const stats = selTotals(keys);
   const lines = [
@@ -269,12 +269,17 @@ function episodeCommand(a, key) {
   if (a === 'epWhole') return episodeConfirm(n);
   if (a === 'epApply') {
     const keys = selBranch(n);
-    selChange(keys, selState(keys) !== 'true');
+    const adding = selState(keys, st.batch) !== 'true';
+    selChange(keys, adding);
     closePanel();
+    if (adding && st.node === n && keys.some((k) => !resultKeys.has(k))) {
+      st.episodeAll = true;
+      return render(main.scrollTop);
+    }
     return pickStatus();
   }
   if (a === 'epMeta') {
-    selChange([key], !st.picked.has(key));
+    selChange([key], !st.batch.has(key));
     return pickStatus();
   }
   if (a === 'epRelax') {

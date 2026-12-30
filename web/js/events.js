@@ -9,7 +9,7 @@ function init() {
   modal.oncancel = (e) => {
     e.preventDefault();
     if (modal.classList.contains('vbPanel')) return vbDismiss();
-    if (modal.classList.contains('fldPanel')) return tray();
+    if (modal.classList.contains('fldPanel')) return fieldAction('fldCancel');
     closePanel();
   };
   document.addEventListener('keydown', (e) => {
@@ -220,7 +220,7 @@ function init() {
       case 'tray':
         return tray();
       case 'export':
-        return tray();
+        return resultExport();
       case 'more':
         st.limit += 36;
         return render(main.scrollTop);

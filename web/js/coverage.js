@@ -67,7 +67,7 @@ function verPass(n, s) {
 }
 function verCandidates(n) {
   const local = (x) => x.kind === '正片' && (!n || contains(n, x.node));
-  return (kindFor(st) === '集' ? videosInScope() : shownHits).filter(local);
+  return shownHits.filter((x) => local(x) && resultKeys.has(expUseId(x)));
 }
 function verCoverageText(c) {
   const p = c.root?.lv ? '本季' : '全剧';

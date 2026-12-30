@@ -43,14 +43,14 @@ function vbGaps(episodes) {
     .join('');
 }
 function vbOpen(n = null, fromTray = false) {
-  const direct = fromTray
-    ? uniq(
-        selectedData()
-          .uses.filter((u) => u.kind === '正片')
-          .map((u) => u.node),
+  const direct = fromTray ? uniq(expOpen.uses.filter((u) => u.kind === '正片').map((u) => u.node)) : [];
+  const pool = fromTray
+    ? direct.flatMap((e) =>
+        draftBranch(e)
+          .map((k) => selUses.get(k))
+          .filter((u) => u?.node === e),
       )
-    : [];
-  const pool = fromTray ? direct.flatMap((e) => e.direct) : verCandidates(n);
+    : verCandidates(n);
   const films = [...new Map(pool.filter((x) => x.kind === '正片').map((x) => [expUseId(x), x])).values()];
   if (!films.length) {
     selToast('当前范围没有可选择的正片');
@@ -62,7 +62,8 @@ function vbOpen(n = null, fromTray = false) {
   const episodes = uniq([...expected, ...owners]);
   const keys = films.map(expUseId),
     scopeNodes = new Set(episodes);
-  const old = [...st.picked].filter((k) => {
+  const picks = fromTray ? exportDraft.keys : st.batch;
+  const old = [...picks].filter((k) => {
     const u = selUses.get(k);
     return u?.kind === '正片' && scopeNodes.has(u.node);
   });
@@ -79,7 +80,7 @@ function vbOpen(n = null, fromTray = false) {
   const selected =
     old.length && old.length !== keys.length
       ? options.find(
-          ([, rows]) => rows.length === old.length && rows.every((x) => st.picked.has(expUseId(x))),
+          ([, rows]) => rows.length === old.length && rows.every((x) => picks.has(expUseId(x))),
         )?.[0]
       : '';
   const allPicked = old.length > 0 && inResult.length === keys.length;
@@ -110,10 +111,10 @@ function vbOpen(n = null, fromTray = false) {
     vbGaps(episodes) +
     '</ul></details>';
   const note = fromTray
-    ? '只调整已选正片所在的集，可改选库内其他版本。已选资料、图片和预告片等保持不变。'
+    ? '只在本次清单内调整正片版本。已选资料、图片和预告片等保持不变。'
     : '选择一种规格，统一用于当前范围内的集。缺少的集会列出，不会用其他规格补齐。';
   const partial = n && !fromTray && !verCoverage(n).known;
-  const allLabel = fromTray ? '这些集的所有正片版本' : '符合当前检索条件的所有正片版本';
+  const allLabel = fromTray ? '这些集在清单内的所有正片版本' : '符合当前检索条件的所有正片版本';
   const versions = options
     .map(([spec, rows]) => {
       const count = uniq(rows.map((x) => x.node)).length;
@@ -220,11 +221,12 @@ function vbDismiss(apply = false) {
   const b = vbSession;
   if (!b || (apply && !b.chosen.length)) return;
   if (apply) {
-    selChange(b.remove, false);
-    selChange(b.chosen, true);
+    const change = b.fromTray ? changeDraft : selChange;
+    change(b.remove, false);
+    change(b.chosen, true);
   }
   vbSession = null;
-  if (b.fromTray) tray(b.scroll);
+  if (b.fromTray) drawExport(b.scroll);
   else {
     closePanel();
     if (apply) {

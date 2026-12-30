@@ -100,9 +100,9 @@ function expCSV(d, matrix = false) {
     rows.push(line);
   }
   d.uses.forEach((u) => add(u.node, u));
-  d.lone.forEach((n) => add(n));
+  d.docs.forEach((n) => add(n));
   rows[0].push('人物编号', '来源', '特殊格式');
-  const metadata = [...d.uses, ...d.lone];
+  const metadata = [...d.uses, ...d.docs];
   rows
     .slice(1)
     .forEach((r, i) =>
@@ -159,7 +159,7 @@ function expJSON(d) {
   }
   return JSON.stringify(
     {
-      范围: '已选清单',
+      范围: d.scope,
       直接选取的资料编号: [...d.direct.values()].map(expNodeId),
       资源资料: info,
       原件信息: files,

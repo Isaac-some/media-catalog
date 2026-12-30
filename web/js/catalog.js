@@ -99,6 +99,8 @@ for (const n of DATA.nodes.slice().reverse()) {
 }
 
 const clean = () => ({
+  // 返回上一步可找回当时的勾选。重新检索从空白开始，累计清单另存。
+  batch: new Set(),
   qualities: [],
   editions: [],
   types: [],
@@ -391,4 +393,5 @@ function buildCounts() {
       )
     : [];
   related = screening() || shownHits.length ? [] : sorted(relatedFiles(st));
+  updateResultKeys();
 }

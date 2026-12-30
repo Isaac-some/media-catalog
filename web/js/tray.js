@@ -1,9 +1,20 @@
 'use strict';
+function selTick(act, keys, title) {
+  const state = selState(keys, exportDraft.keys);
+  return btn(
+    act,
+    '<i class="selBox">' + selIcon(state) + '</i>',
+    'selTick',
+    title,
+    'role="checkbox" aria-checked="' + state + '"',
+  );
+}
+
 function selFileGroup(n, kind, keys) {
   const id = n.key + '~' + kind,
     open = selOpened.has(id),
     many = keys.length > 1;
-  const total = selCount(keys);
+  const total = selCount(keys, exportDraft.keys);
   const check = selTick('selFiles:' + id, keys, '选择' + label(n) + '的全部' + kind);
   const title = btn(
     'selOpen:' + id,
@@ -43,16 +54,25 @@ function selFileGroup(n, kind, keys) {
 }
 function selNode(n) {
   const key = n.key,
-    branch = selBranch(n),
-    selected = branch.filter((k) => st.picked.has(k)),
+    branch = draftBranch(n),
+    selected = branch.filter((k) => exportDraft.keys.has(k)),
     s = selTotals(selected);
+  if (!branch.length) return '';
   const open = selOpened.has(key),
     complete = selected.length === branch.length;
-  const hint = complete ? '已选' + selKinds[n.lv] : !selected.length ? '未选' : '部分已选';
-  const note = (s.eps && n.lv < 2 ? s.eps + ' 集 · ' : '') + s.docs + ' 条资料 · ' + s.files + ' 份文件';
+  const entire = complete && branch.length === selBranch(n).length;
+  const hint = !selected.length ? '未选' : !complete ? '部分已选' : entire ? '已选' + selKinds[n.lv] : '已选';
+  const note =
+    (s.eps && n.lv < 2 ? episodeRange(selected) + ' · ' : '') + s.docs + ' 条资料 · ' + s.files + ' 份文件';
+  const toggle =
+    n.lv === 0 && exportDraft.expanded.has(key)
+      ? btn('selRestore:' + key, '恢复默认', 'textBtn', '恢复《' + n.name + '》扩大前的选项')
+      : n.lv === 0 && selected.length && branch.length < selBranch(n).length
+        ? btn('selExpand:' + key, '扩大到全剧', 'textBtn', '查看包含《' + n.name + '》全部资料和文件后的数量')
+        : '';
   const row =
     '<div class="selRow">' +
-    selTick('selTree:' + key, branch, '选择' + full(n) + '及全部下级') +
+    selTick('selTree:' + key, branch, '选择' + full(n) + '在清单中的全部项目') +
     btn(
       'selOpen:' + key,
       ic(open ? 'ChevronDown' : 'ChevronRight', 16) +
@@ -65,15 +85,16 @@ function selNode(n) {
       '展开或收起' + full(n),
       'aria-expanded="' + open + '"',
     ) +
-    '<span class="selFlag">' +
-    hint +
-    '</span>' +
-    (selected.length ? btn('selRemove:' + key, ic('X', 15), 'iBtn', '移出' + full(n) + '及下级') : '') +
+    (toggle || '<span class="selFlag">' + hint + '</span>') +
+    (selected.length && exportDraft.cumulative
+      ? btn('selRemove:' + key, ic('X', 15), 'iBtn', '移出' + full(n) + '及下级')
+      : '') +
     '</div>';
   let body = '';
   if (open) {
     const kinds = new Map();
     for (const k of selDirect.get(key)) {
+      if (!branch.includes(k)) continue;
       const u = selUses.get(k);
       if (!kinds.has(u.kind)) kinds.set(u.kind, []);
       kinds.get(u.kind).push(k);
@@ -90,7 +111,7 @@ function selNode(n) {
       '</div>';
     body =
       '<div class="selIndent">' +
-      own +
+      (branch.includes(key) ? own : '') +
       [...kinds].map(([kind, keys]) => selFileGroup(n, kind, keys)).join('') +
       n.children.map(selNode).join('') +
       '</div>';
@@ -101,65 +122,150 @@ function selNode(n) {
     (selected.length ? '' : ' unchecked') +
     '">' +
     row +
+    (n.lv === 0 ? scopePrompt(n, selected) : '') +
     body +
     '</section>'
   );
 }
-function tray(pos = 0) {
-  document.querySelector('#notice').classList.remove('show');
-  const d = selectedData(),
-    lineCount = d.uses.length + d.lone.length;
+// 点击结果页导出时，冻结当时的范围。调整导出明细、扩大到全剧、选字段均不代替用户勾选。
+let exportDraft;
+function resultExport() {
+  const { keys, selected } = resultScope();
+  if (!keys.size) return;
+  startExport(keys, selected ? '本次已选' : '命中清单', false);
+}
+function tray() {
+  startExport(st.picked, resultSelection().size < st.picked.size ? '累计清单' : '已选清单', true);
+}
+function startExport(keys, scope, cumulative) {
+  selOpened.clear();
+  exportDraft = {
+    base: new Set(keys),
+    keys: new Set(keys),
+    scope,
+    cumulative,
+    expanded: new Map(),
+    pending: '',
+  };
+  if (cumulative) {
+    // 从累计清单删除或撤销时，同步相应检索的勾选，不让旧项目出现在新检索中。
+    exportDraft.batches = [...selectionBatches()].map((batch) => [batch, new Set(batch)]);
+  }
+  drawExport();
+}
+function draftBranch(n) {
+  const branch = selBranch(n);
+  return exportDraft.expanded.has(n.show.key) ? branch : branch.filter((k) => exportDraft.base.has(k));
+}
+function episodeRange(keys) {
+  const episodes = uniq(keys.map((k) => selUses.get(k)?.node || nodes[k]).filter((e) => e.lv === 2));
+  const range = seriesRanges(episodes);
+  return range.length <= 22 ? esc(range) : nf(episodes.length) + ' 集';
+}
+function scopePrompt(n, selected) {
+  if (exportDraft.pending === n.key) {
+    const before = selTotals(selected),
+      after = selTotals(selBranch(n));
+    return (
+      '<div class="scopeExpand"><b>包含《' +
+      esc(n.name) +
+      '》全剧的资料和文件？</b>' +
+      '<p>将增加 ' +
+      nf(after.eps - before.eps) +
+      ' 集，新增 ' +
+      nf(after.docs - before.docs) +
+      ' 条资料和 ' +
+      nf(after.files - before.files) +
+      ' 份文件。仅对本次导出生效，其他剧保持原范围。</p>' +
+      '<div>' +
+      btn('selCancel', '取消', 'soft') +
+      btn('selConfirm:' + n.key, '确认扩大', 'primary') +
+      '</div></div>'
+    );
+  }
+  if (!exportDraft.expanded.has(n.key)) return '';
+  const original = selected.filter((k) => exportDraft.base.has(k));
+  const added = selTotals(selected).count - selTotals(original).count;
+  return (
+    '<div class="scopeAdded">已展开全剧供选择' +
+    (added ? '，本次另含原清单外的 ' + nf(added) + ' 项' : '') +
+    '</div>'
+  );
+}
+function drawExport(pos = 0) {
+  $('#notice').classList.remove('show');
+  const { keys, scope, cumulative, base, pending } = exportDraft;
+  const d = selectedData(keys, scope + (exportDraft.expanded.size ? '（含手动扩大的剧目）' : '')),
+    lineCount = d.uses.length + d.docs.length;
   expOpen = d;
-  const entries = works.filter((w) => selCount(selBranch(w)));
+  const entries = works.filter((w) => selCount(selBranch(w), base));
+  if (actorMode()) actorSort(entries);
   if (!entries.length) {
     openPanel(
       'drawer selDrawer',
-      head('已选清单') +
+      head(scope) +
         '<div class="mBody"><div class="empty">' +
         ic('ListChecks', 34) +
-        '<h2>还未选择内容</h2><p>在左侧目录或卡片上勾选剧、季、集或单个文件。可跨剧多选，选中上级会一并选中全部下级。</p>' +
-        btn('close', '去选择', 'primary') +
+        '<h2>还未选择内容</h2><p>需要全部命中时，直接在结果页点「导出命中」。只需要其中几项时，勾选后点「导出已选」。</p>' +
+        btn('close', '返回结果', 'primary') +
         '</div></div>',
     );
     return;
   }
+  const titleCount = entries.filter((w) => selCount(selBranch(w), keys)).length;
   const top =
     '<div class="selTop"><strong>' +
-    entries.length +
-    ' 部剧 · ' +
-    nf(d.direct.size) +
-    ' 条资料 · ' +
-    nf(d.files.size) +
-    ' 份文件</strong>' +
-    btn('expClear', '清空清单', 'textBtn') +
+    nf(d.direct.size + d.files.size) +
+    ' 项 · ' +
+    titleCount +
+    ' 部剧</strong>' +
+    (cumulative
+      ? btn('expClear', '清空清单', 'textBtn')
+      : btn('selReset', '重置范围', 'textBtn', '恢复打开清单时的范围')) +
     '</div>';
-  const here = new Set(selHere()),
-    outside = [...st.picked].filter((k) => !here.has(k));
   const hint =
-    '<p class="selGuide">点剧名可展开调整。选整剧、整季或整集时，库内全部下级都会选中。文件会附带所属剧、季、集的资料。</p>' +
-    (outside.length
-      ? '<div class="selAlert">' +
+    '<p class="selGuide">' +
+    (cumulative
+      ? '这里汇总历次勾选。'
+      : scope === '命中清单'
+        ? '结果页未勾选，默认导出当前范围的全部命中。'
+        : '仅导出本次在当前范围勾选的项目。') +
+    '点剧名查看明细。只有确认「扩大到全剧」才会带出该剧的其他资料和文件。</p>';
+  let alert = '';
+  if (cumulative) {
+    const current = resultSelection();
+    const outside = [...base].filter((k) => keys.has(k) && !current.has(k));
+    if (outside.length)
+      alert =
+        '<div class="selAlert">' +
         ic('Info', 15) +
-        '<span>有 ' +
+        '<span>含当前勾选以外的 ' +
         nf(selTotals(outside).count) +
-        ' 条已选内容不在当前结果中，导出时仍会保留。</span></div>'
-      : '');
-  const list = entries.map(selNode).join('');
+        ' 项。只需要本次结果时，请从结果页导出。</span></div>';
+  }
   const count =
     '<div class="selTotal"><b>CSV 共 ' +
     nf(lineCount) +
     ' 行</b><span>' +
-    nf(d.uses.length) +
-    ' 条用途 · ' +
-    nf(d.lone.length) +
-    ' 条独立资料</span></div>';
+    nf(d.docs.length) +
+    ' 条资料 · ' +
+    nf(d.files.size) +
+    ' 份文件' +
+    (d.files.size !== d.uses.length ? ' · ' + nf(d.uses.length) + ' 条用途' : '') +
+    '</span></div>';
   const note =
-    (d.uses.length ? '每项用途一行，未关联文件的资料单列。' : '每条资料单独一行。') +
+    (d.uses.length > d.files.size
+      ? '资料每条一行。同一文件有多个用途或归属时分行列出，比项目数多 ' +
+        nf(d.uses.length - d.files.size) +
+        ' 行。'
+      : '每条资料、每份文件各列一行。') +
     '两份清单均不含原件。' +
     (fldChosen(d).includes('TOS 地址')
-      ? localCatalog ? '未提供原件地址的文件，该列留空。' : '视频仅提供示例 TOS 地址。'
+      ? localCatalog
+        ? '未提供原件地址的文件，该列留空。'
+        : '视频仅提供示例 TOS 地址。'
       : '');
-  const disabled = lineCount && fieldsReady(d) ? '' : 'disabled';
+  const disabled = lineCount && fieldsReady(d) && !pending ? '' : 'disabled';
   const actions =
     '<div class="selDownloads">' +
     btn('expJson', '伴随 JSON', 'soft', '', disabled) +
@@ -167,12 +273,13 @@ function tray(pos = 0) {
     '</div>';
   openPanel(
     'drawer selDrawer',
-    head('已选清单') +
+    head(scope) +
       '<div class="mBody">' +
       top +
       hint +
+      alert +
       vbTrayLink(d) +
-      list +
+      entries.map(selNode).join('') +
       '</div><div class="mFoot">' +
       fieldLauncher(d) +
       count +
@@ -183,51 +290,86 @@ function tray(pos = 0) {
       '</div>',
   );
   $('.selDrawer .mBody').scrollTop = pos;
+  if (pending) $('.scopeExpand')?.scrollIntoView({ block: 'nearest' });
+}
+function changeDraft(keys, add) {
+  const d = exportDraft;
+  for (const k of keys) {
+    if (add) d.keys.add(k);
+    else d.keys.delete(k);
+    // 累计清单的普通编辑仍同步到原勾选。临时扩大的剧目只改本次导出。
+    const n = selUses.get(k)?.node || nodes[k];
+    if (d.cumulative && !d.expanded.has(n.show.key)) {
+      if (add) st.picked.add(k);
+      else st.picked.delete(k);
+      for (const [batch, original] of d.batches) {
+        if (!original.has(k)) continue;
+        if (add) batch.add(k);
+        else batch.delete(k);
+      }
+    }
+  }
 }
 function selectionAction(a, p) {
   if (a === 'selHere') {
     const keys = selHere(),
-      on = selState(keys) !== 'true';
+      on = selState(keys, st.batch) !== 'true';
     selChange(keys, on);
     pickStatus();
-    selToast((on ? '已选中' : '已取消') + '当前结果 ' + nf(shownHits.length) + ' 条');
+    selToast((on ? '已选中' : '已取消') + '当前命中 ' + nf(selTotals(keys).count) + ' 条');
     return;
   }
   if (a === 'expCsv' || a === 'expJson') {
-    const d = selectedData();
-    if (!expOpen || !st.picked.size || !fieldsReady(d)) return;
+    const d = expOpen;
+    if (!d || !exportDraft.keys.size || exportDraft.pending || !fieldsReady(d)) return;
     const csv = a === 'expCsv',
       link = document.createElement('a');
     const blob = new Blob([fieldDownload(d, csv)], {
       type: csv ? 'text/csv;charset=utf-8' : 'application/json;charset=utf-8',
     });
     link.href = URL.createObjectURL(blob);
-    link.download = '影视资源库-已选清单' + (csv ? '-明细.csv' : '-伴随.json');
+    link.download = '影视资源库-' + d.scope + (csv ? '-明细.csv' : '-伴随.json');
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 10000);
     return;
   }
   const pos = $('.selDrawer .mBody')?.scrollTop || 0;
+  const d = exportDraft;
   if (a === 'selOpen') selOpened.has(p) ? selOpened.delete(p) : selOpened.add(p);
   else if (a === 'expClear') {
     st.picked.clear();
-    selOpened.clear();
+    for (const batch of selectionBatches()) batch.clear();
+    return tray();
+  } else if (a === 'selReset') return startExport(d.base, d.scope, d.cumulative);
+  else if (a === 'selExpand') d.pending = p;
+  else if (a === 'selCancel') d.pending = '';
+  else if (a === 'selConfirm' && p === d.pending) {
+    const branch = selBranch(nodes[p]);
+    d.expanded.set(
+      p,
+      branch.filter((k) => d.keys.has(k)),
+    );
+    changeDraft(branch, true);
+    d.pending = '';
+  } else if (a === 'selRestore') {
+    changeDraft(selBranch(nodes[p]), false);
+    changeDraft(d.expanded.get(p), true);
+    d.expanded.delete(p);
   } else {
     const [id, k, usage] = (p || '').split('~'),
       n = nodes[id];
     if (!n) return;
+    const branch = draftBranch(n);
     const keys =
       a === 'selMeta'
         ? [id]
         : a === 'selUse'
           ? [expUseId({ node: n, id: k, kind: usage })]
           : a === 'selFiles'
-            ? selDirect.get(id).filter((key) => selUses.get(key).kind === k)
-            : selBranch(n);
-    selChange(keys, !['selRemove', 'selOnly'].includes(a) && selState(keys) !== 'true');
-    if (a === 'selOnly') st.picked.add(id);
+            ? branch.filter((key) => selUses.get(key)?.node === n && selUses.get(key).kind === k)
+            : branch;
+    changeDraft(keys, !['selRemove', 'selOnly'].includes(a) && selState(keys, d.keys) !== 'true');
+    if (a === 'selOnly') changeDraft([id], true);
   }
-  tray(pos);
+  drawExport(pos);
 }
-
-// 导出字段只决定列与资料属性，不变更清单里的资源和用途。

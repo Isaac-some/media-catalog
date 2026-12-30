@@ -12,7 +12,7 @@ function relatedGallery() {
     units +
     ' 部剧，无法据此确认' +
     who +
-    '出镜。需要哪张，请勾选后从「已选清单」导出。';
+    '出镜。需要哪张，请单独勾选后点「导出已选」。';
   return (
     '<section class="related"><div class="relatedIntro"><div><h2>关联剧目的' +
     kind +
