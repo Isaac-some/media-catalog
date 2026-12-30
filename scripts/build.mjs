@@ -26,6 +26,11 @@ const keys=new Set(catalog.nodes.map(n=>n.key));
 assert.equal(keys.size,catalog.nodes.length);
 assert(catalog.nodes.every(n=>!n.desc),'Public examples omit original plot descriptions');
 assert(catalog.files.every(f=>!f.rows&&!f.bytes&&keys.has(f.key)&&media.images[f.id]));
+const stills=new Set(catalog.files.filter(f=>f.kind==='剧照').map(f=>f.key+'/'+f.id));
+for(const n of catalog.nodes){
+ if(n.still)assert(stills.has(n.key+'/'+n.still),'Unrelated still on '+n.key);
+ for(const id of [n.still,n.poster,n.back].filter(Boolean))assert(media.images[id],'Missing artwork '+id);
+}
 const streamIds=new Set();
 for(const clip of clips){
  const stream=clip.previewId||clip.id;
@@ -34,13 +39,31 @@ for(const clip of clips){
 }
 const allowed=new Set([...Object.values(media.images),...Object.values(media.large)].map(p=>p.replace(/^\.\//,'')));
 for(const id of streamIds)allowed.add('assets/clips/'+id+'.mp4');
+// Only accept compact, content-addressed, single-frame WebP previews.
+function checkPreview(bytes,path) {
+ assert(bytes.length<110000 && path==='assets/images/'+createHash('sha256').update(bytes).digest('hex').slice(0,16)+'.webp',path);
+ assert(bytes.toString('ascii',0,4)==='RIFF' && bytes.toString('ascii',8,12)==='WEBP',path);
+ assert.equal(bytes.readUInt32LE(4)+8,bytes.length,path);
+ let frames=0,offset=12;
+ while(offset<bytes.length){
+  const type=bytes.toString('ascii',offset,offset+4),size=bytes.readUInt32LE(offset+4);
+  assert(['VP8X','VP8 ','ALPH'].includes(type),'Unexpected metadata or animation in '+path);
+  if(type==='VP8 '){
+   frames++;
+   const width=bytes.readUInt16LE(offset+14)&0x3fff,height=bytes.readUInt16LE(offset+16)&0x3fff;
+   assert(width>0 && width<=960 && height>0 && height<=640,path);
+  }
+  offset+=8+size+(size%2);
+ }
+ assert(offset===bytes.length && frames===1,path);
+}
 for(const path of allowed){
- assert(/^assets\/(images\/[ib]-[a-z0-9_-]+\.svg|images\/i-V\d+\.jpg|clips\/V\d+\.mp4)$/i.test(path),path);
+ assert(/^assets\/(images\/[a-f0-9]{16}\.webp|clips\/V\d+\.mp4)$/.test(path),path);
  const file='web/'+path;
  assert(lstatSync(file).isFile());
  const bytes=readFileSync(file);
  assert(bytes.length>0,path);
- if(path.endsWith('.svg')) assert(!/<script|href\s*=|foreignObject|data:image/i.test(bytes.toString()),path);
+ if(path.endsWith('.webp'))checkPreview(bytes,path);
  add(path,bytes)
 }
 for(const kind of ['images','clips'])for(const file of readdirSync('web/assets/'+kind)){

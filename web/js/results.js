@@ -188,6 +188,7 @@ function render(pos = 0) {
   tree();
   main.innerHTML = '<div class="inner">' + crumbs() + layout() + '</div>';
   if (pos || main.scrollTop) main.scrollTop = pos;
+  observeThumbnails(main);
   syncBar();
   pickStatus();
   document.title = (st.node ? full(st.node) : input.value || currentTitle()) + ' · 影视资源库';
@@ -248,7 +249,7 @@ function zoom(x, move = false) {
     (i + 1) +
     ' / ' +
     selectedList.length +
-    '　示意图</div>' +
+    '　缩略预览</div>' +
     btn('back', ic('ChevronLeft', 24), 'arrow back', '上一份', i <= 0 ? 'disabled' : '') +
     btn(
       'next',

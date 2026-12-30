@@ -32,7 +32,28 @@ async function testSite(url, api) {
   };
   await first('#main .showCard').waitFor({timeout:35000});
   assert.equal(await page.evaluate(()=>window.catalogApi),api);
+  const go=key=>first('#main [data-act="go:'+key+'"]').click();
+  await go('tv_210757');
+  await go('tv_210757_1');
+  const stills=page.locator('#main .singleEp img');
+  assert.equal(await stills.count(),39);
+  await page.waitForFunction(()=>document.querySelector('.singleEp img')?.naturalWidth>0);
+  assert.ok(await stills.last().getAttribute('data-thumb'),'offscreen stills should wait for scrolling');
+  await stills.last().scrollIntoViewIfNeeded();
+  await page.waitForFunction(()=>[...document.querySelectorAll('.singleEp img')].at(-1)?.naturalWidth>0);
+  const matched=await page.evaluate(()=>[...document.querySelectorAll('.singleEp')].map(tile=>{
+    const node=nodes[tile.dataset.episode],image=tile.querySelector('img');
+    const url=image.dataset.thumb || image.getAttribute('src');
+    return url===IMAGES[node.still] && url?.endsWith('.webp') ? url : null;
+  }));
+  assert.ok(matched.every(Boolean));
+  assert.equal(new Set(matched).size,39);
+  await run('风云天地 第1季');
+  await first('.singleEp .coverCredit').waitFor();
+  assert.equal(await page.evaluate(()=>shownHits.filter(x=>x.kind==='剧照').length),0);
+  assert.equal(await count(),0);
   assert.equal(requests.filter(x=>x.endsWith('.mp4')).length,0);
+  console.log(url,'✓ 剧照逐集对应、按需加载与整剧封面回退');
   await click('home');
   await q.click();
   await click('draftLookup:person');

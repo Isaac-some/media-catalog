@@ -14,8 +14,33 @@ const ic = (k, w = 18) =>
 // Image URLs are relative to the document, including on GitHub Pages.
 const img = (id, cl = '', big = false) => {
   const src = (big && BIG[id]) || IMAGES[id];
-  return src ? `<img loading="lazy" decoding="async" src="${esc(src)}" class="${esc(cl)}" alt="">` : '';
+  if (!src) return '';
+  const attr = big ? 'src' : 'data-thumb';
+  return `<img decoding="async" ${attr}="${esc(src)}" class="${esc(cl)}" alt="">`;
 };
+// Keep the next row ready without fetching the rest of a long season on entry.
+let thumbnailObserver;
+function loadThumbnail(image) {
+  if (!image.isConnected || !image.dataset.thumb) return;
+  image.src = image.dataset.thumb;
+  delete image.dataset.thumb;
+}
+function observeThumbnails(root) {
+  thumbnailObserver?.disconnect();
+  const thumbnails = root.querySelectorAll('img[data-thumb]');
+  if (!('IntersectionObserver' in window)) {
+    thumbnails.forEach(loadThumbnail);
+    return;
+  }
+  thumbnailObserver = new IntersectionObserver((entries, observer) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      observer.unobserve(entry.target);
+      loadThumbnail(entry.target);
+    }
+  }, {root, rootMargin: '210px 0px'});
+  thumbnails.forEach(image => thumbnailObserver.observe(image));
+}
 const btn = (a, label, cl = '', title = '', more = '') =>
   `<button type="button" class="${cl}" data-act="${esc(a)}" ${title ? `title="${esc(title)}" aria-label="${esc(title)}"` : ''} ${more}>${label}</button>`;
 const fsz = (n) => (n >= 1048576 ? (n / 1048576).toFixed(2) + ' MB' : (n / 1024).toFixed(1) + ' KB');
@@ -26,6 +51,10 @@ function openPanel(cl, html) {
   modal.className = cl;
   modal.innerHTML = html;
   if (!modal.open) modal.showModal();
+  modal.querySelectorAll('img[data-thumb]').forEach(image => {
+    image.loading = 'lazy';
+    loadThumbnail(image);
+  });
   modal.scrollTop = 0;
   pickStatus();
 }

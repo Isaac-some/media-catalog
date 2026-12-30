@@ -5880,3 +5880,16 @@ button.vvView:hover {
 .clipViewer .infoPane .mBody dl {
   margin-top: 14px;
 }
+
+/* Missing stills reuse the show's artwork only for navigation. */
+.coverCredit {
+  position: absolute;
+  right: 9px;
+  bottom: 8px;
+  border-radius: 4px;
+  background: #0c172ed9;
+  color: #fff;
+  padding: 2px 6px;
+  font-size: 11px;
+}
+img[data-thumb] { visibility: hidden; }
