@@ -6,9 +6,12 @@ function stopVideo() {
   previewPos = -1;
   const v = modal.querySelector('video');
   if (!v) return;
+  const url = v.getAttribute('src');
+  v.onerror = v.onloadedmetadata = null;
   v.pause();
   v.removeAttribute('src');
   v.load();
+  if (url?.startsWith('blob:')) URL.revokeObjectURL(url);
 }
 // 预览与原件地址独立。内网模式只能播放数据包提供的相对路径。
 function vvSource(x) {

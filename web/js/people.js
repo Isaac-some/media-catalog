@@ -385,6 +385,7 @@ function showCard(n) {
     '<article class="showCard actorCard">' +
     '<div class="seriesVisual">' +
     title +
+    localClipSlot(n, 'coverPlay') +
     (lead ? overFilm(lead) : onlineEntry(n, 'coverPlay cardOnline')) +
     pick +
     '</div><div class="showBody">' +

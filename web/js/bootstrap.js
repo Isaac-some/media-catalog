@@ -15,6 +15,8 @@
     'catalog',
     'navigation',
     'online',
+    'clip-directory',
+    'local-clips',
     'details',
     'facets',
     'coverage',

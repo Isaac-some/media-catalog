@@ -7,3 +7,9 @@ node_modules/
 dist/
 playwright-report/
 test-results/
+
+# Local preview packages must stay outside the public repository.
+**/videos/clips/
+**/short_clips.csv
+**/short_clips.json
+*.mp4

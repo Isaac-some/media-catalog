@@ -5,6 +5,7 @@ function init() {
   $('.hamburger').innerHTML = ic('Menu');
   $('#help').innerHTML =
     ic('CircleHelp', 17) + (localCatalog ? '<span>数据说明</span>' : '<span>演示说明</span>');
+  initLocalClips();
   initBar();
   modal.oncancel = (e) => {
     e.preventDefault();
@@ -88,6 +89,17 @@ function init() {
         if (t) return search(t.title, t.action);
         return;
       }
+      case 'localClips':
+        return manageLocalClips();
+      case 'localPick':
+        return pickClipDirectory();
+      case 'localFallback':
+        return $('#clipDirectory')?.click();
+      case 'localDetach':
+        updateClipEntries(new Map());
+        return manageLocalClips();
+      case 'localPlay':
+        return playLocalClip(n);
       case 'online':
         return openOnline(n, el.dataset.onlineKey);
       case 'shelf':
