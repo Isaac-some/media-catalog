@@ -331,12 +331,7 @@ function submitBar() {
     (choice.key.startsWith('fx_') || (vfKeys.includes(choice.key) && choice.forms?.includes(qnorm(q))))
   )
     return searchTerms(addedTerms(choice));
-  if (!draft.length) {
-    const p = actorQuery(q);
-    return p && !p.error
-      ? search(q, 'parsed:' + encodeURIComponent(JSON.stringify(p)))
-      : search(q);
-  }
+  if (!draft.length) return search(q);
   const pieces = typedTerms(q);
   if (pieces)
     return searchTerms(pieces.length === 1 ? chooseFor(draft, pieces[0]) : mergeTerms(draft, pieces));
@@ -472,26 +467,44 @@ function initBar() {
   );
 }
 
+// 仅在结构化条件无法解析时，尝试原件编号和片名片段。
+let fallbackTitles;
+function fallbackAction(q) {
+  const t = norm(q);
+  if (!t) return ['none'];
+  if (kinds.slice(1).includes(t)) return ['type', t];
+  for (const id of filenameMap.values()) if (norm(id) === t) return ['file', id];
+  const digits = '零一二三四五六七八九十';
+  const sig = t.replace(/[一二三四五六七八九十]+(?=[季集])/g, (c) =>
+    c.includes('十')
+      ? (c.startsWith('十') ? 1 : digits.indexOf(c[0])) * 10 +
+        (c.endsWith('十') ? 0 : digits.indexOf(c.at(-1)))
+      : digits.indexOf(c),
+  );
+  fallbackTitles ??= DATA.nodes.map((n) => ({ n, names: titles(n).map(norm) }))
+    .sort((a, b) => a.n.lv - b.n.lv);
+  const partial = !/^\d+$/.test(sig);
+  const hit = fallbackTitles.find(({ names }) => names.includes(t)) ||
+    fallbackTitles.find(({ names }) => names.some((x) => x === sig || (partial && x.includes(sig))));
+  return hit ? ['node', hit.n.key] : ['none'];
+}
 function search(q, action, sort = '默认顺序') {
+  if (!localCatalog && typeof action === 'string' && action.startsWith('z:'))
+    return search(action === 'z:pair' ? '张颂文、高叶' : action === 'z:guest' ? '张颂文 客串' : '张颂文');
+  const r = action || actorQuery(q);
+  const [a, p] = typeof r === 'string' ? r.split(':') : r && !r.error ? ['parsed'] : fallbackAction(q);
   save();
-  Object.assign(st, clean(), { node: null, mode: 'A' });
+  Object.assign(st, a === 'parsed' ? asView(r, q) : clean(), { mode: 'A' });
+  if (a !== 'parsed') st.node = null;
   input.blur();
   showPopup(false);
-  const [a, p] = (action || (localCatalog && !norm(q) ? 'none' : interpret(q)[0]?.action) || 'none').split(':');
-  st.actorNames = [];
-  st.parseError = '';
   if (a === 'parsed') {
-    const r = JSON.parse(decodeURIComponent(p));
-    Object.assign(st, asView(r, q));
     if (st.node) family(st.node).forEach((n) => st.expanded.add(n.key));
     if (
       r.fileId ||
       (!r.node && !r.ids && !groups.includes(r.type) && (r.type !== '全部' || r.width || r.height || r.fmt))
     )
       st.mode = 'B';
-  } else if (!localCatalog && a === 'z') {
-    st.history.pop();
-    return search(p === 'pair' ? '张颂文、高叶' : p === 'guest' ? '张颂文 客串' : '张颂文');
   } else if (a === 'node') {
     st.raw = q;
     st.node = nodes[p];
@@ -516,7 +529,7 @@ function search(q, action, sort = '默认顺序') {
   } else if (q) {
     st.q = q;
     st.query = 'none';
-    st.parseError = actorQuery(q)?.error || '未找到匹配的片名、演员或编号。';
+    st.parseError = r?.error || '未找到匹配的片名、演员或编号。';
   }
   st.sort = sort;
   if (screening()) st.mode = 'B';

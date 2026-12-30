@@ -77,11 +77,6 @@ function init() {
         return filmCsv();
       case 'castPicker':
         return castPicker();
-      case 'choose': {
-        let t = suggestions[p];
-        if (t) return search(t.title, t.action);
-        return;
-      }
       case 'online':
         return openOnline(n, el.dataset.onlineKey);
       case 'shelf':
@@ -154,34 +149,20 @@ function init() {
         st.mode = 'B';
         break;
       case 'prev': {
-        let old = st.history.pop();
+        const batch = st.batch, old = st.history.pop();
+        if (!old) return;
         Object.assign(st, old);
+        archiveBatch(batch);
         return render(old.scroll);
       }
-      case 'addTerm':
-        return addTerm();
       case 'termMore':
         return showMoreTerms?.();
       case 'termChoice':
         return chooseTerm(+p);
-      case 'removeTerm':
-        return removeTerm(+p);
       case 'remove': {
         save();
         st.raw = null;
-        st[p] = clean()[p];
-        if (p === 'q') {
-          Object.assign(st, {
-            query: '',
-            zGroup: '',
-            zCo: '',
-            baseQuery: null,
-            actorNames: [],
-            subjects: [],
-            parseError: '',
-            inventory: false,
-          });
-        }
+        st.sort = '默认顺序';
         st.tab = '全部';
         break;
       }
@@ -189,13 +170,6 @@ function init() {
         save();
         Object.assign(st, clean());
         break;
-      case 'reset':
-        $('#width').value = $('#height').value = '';
-        for (let k of ['type', 'year', 'op', 'hOp', 'sort', 'fmt']) $('#' + k).selectedIndex = 0;
-        return;
-      case 'w':
-        $('#width').value = p;
-        return;
       case 'filter':
         return filters();
       case 'detail':

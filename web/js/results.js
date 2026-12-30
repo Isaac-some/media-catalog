@@ -156,12 +156,12 @@ function render(pos = 0) {
 }
 function save() {
   const { history, picked, ...other } = st;
-  if (history.length >= 50) history.shift();
+  if (history.length >= 50) archiveBatch(history.shift().batch);
   history.push({ ...other, expanded: new Set(st.expanded), scroll: main.scrollTop });
 }
 function go(n, direct = false, free = false) {
   save();
-  if (free || st.query.startsWith('node=') || st.query.startsWith('file=')) Object.assign(st, clean());
+  if (free) Object.assign(st, clean());
   if (n && (groups.includes(st.type) || st.autoLevel)) {
     if (st.autoLevel) st.types = [];
     st.type = '全部';
@@ -170,7 +170,6 @@ function go(n, direct = false, free = false) {
   }
   if (n && groups.includes(st.tab)) st.tab = '全部';
   st.raw = null;
-  if (!n && st.query.startsWith('scope=')) Object.assign(st, clean());
   st.episodeAll = false;
   st.node = n;
   st.mode = 'A';
@@ -259,40 +258,3 @@ function zoom(x, move = false) {
 function filters() {
   return vfPicker();
 }
-function interpret(q) {
-  const t = norm(q),
-    hits = [],
-    add = (title, suffix, action) => hits.push({ title, suffix, action });
-
-  if (!t)
-    return [
-      { title: '张颂文', suffix: '库内名单', action: 'z:all' },
-      { title: '张颂文、高叶', suffix: '同剧筛选', action: 'z:pair' },
-      { title: '张颂文 客串', suffix: '单集客串名单', action: 'z:guest' },
-      { title: '宽度 ≥ 1920 的剧照', suffix: '跨剧筛选', action: 'wide' },
-      { title: '狂飙 · 第一季第 1 集', suffix: '单集', action: 'example' },
-    ];
-  let k = kinds.slice(1).find((s) => s === t);
-  if (k) add(k, '资源分类', 'type:' + k);
-  const file = Object.keys(records).find((id) => norm(id) === t && !records[id].isNode);
-  if (file) add(file, '原件编号', 'file:' + file);
-  const plan = actorQuery(q);
-  if (plan && !plan.error) {
-    if (!plan.simple && !k && !file)
-      add(q, planSummary(plan), 'parsed:' + encodeURIComponent(JSON.stringify(plan)));
-  }
-  const digits = '零一二三四五六七八九十';
-  const sig = t.replace(/[一二三四五六七八九十]+(?=[季集])/g, (c) =>
-    c.includes('十')
-      ? (c.startsWith('十') ? 1 : digits.indexOf(c[0])) * 10 +
-        (c.endsWith('十') ? 0 : digits.indexOf(c.at(-1)))
-      : digits.indexOf(c),
-  );
-  let found = DATA.nodes
-    .map((n) => ({ n, arr: titles(n).map(norm) }))
-    .filter((v) => v.arr.some((x) => x === t || x === sig || (!/^\d+$/.test(sig) && x.includes(sig))));
-  found.sort((a, b) => Number(b.arr.includes(t)) - Number(a.arr.includes(t)) || a.n.lv - b.n.lv);
-  for (let { n } of found.slice(0, 6)) add(full(n), n.kind + (n.tmdb ? ' · ' + n.tmdb : ''), 'node:' + n.key);
-  return hits.slice(0, 8);
-}
-// 输入区的内容和已经提交的条件分开。点击词条只收进检索框，提交后再刷新结果。

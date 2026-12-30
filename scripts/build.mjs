@@ -122,7 +122,11 @@ const base='catalog-'+hash;
 add('js/'+base+'.js',bundle);
 add('js/boot-'+hash+'.js',bootstrap.replace(list[0],"const modules=['"+base+"'];").replace("name + '.json'","name + '.json?v="+hash+"'"));
 add('css/'+base+'.css',text('css/app.css'));
-add('index.html',text('index.html').replace('js/bootstrap.js','js/boot-'+hash+'.js').replace('css/app.css','css/'+base+'.css'));
+// Fetch the application while loading the data. Evaluate it only after the data is ready.
+add('index.html',text('index.html')
+  .replace('js/bootstrap.js','js/boot-'+hash+'.js')
+  .replace('css/app.css','css/'+base+'.css')
+  .replace('</head>', '<link rel="preload" href="./js/'+base+'.js" as="script">\n</head>'));
 add('version.json',JSON.stringify({id:hash,revision:process.env.GITHUB_SHA||'local',works:catalog.nodes.filter(n=>n.key.split('_').length===2).length,previews:streamIds.size,workPreviews:previewWorks.size,batchWorks:batch.length,onlineVideos:references.size}));
 rmSync('dist',{recursive:true,force:true});
 for(const [path,bytes]of files){

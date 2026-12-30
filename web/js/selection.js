@@ -4,20 +4,30 @@ const selUses = new Map(),
   selDirect = new Map(),
   selOpened = new Set();
 const selKinds = ['整剧', '整季', '整集'];
-for (const x of all) if (!x.isNode) for (const u of x.uses) selUses.set(expUseId(u), u);
-for (const n of DATA.nodes) {
-  const items = n.direct.flatMap((f) => f.uses.filter((u) => u.node === n).map(expUseId));
-  selDirect.set(n.key, uniq(items));
+// Use the same ordered key for selection, the tree and export. A shared file can
+// have multiple owners, so indexing by the file identifier alone is unsafe.
+for (const n of DATA.nodes) selDirect.set(n.key, []);
+for (const n of DATA.nodes) for (const f of n.direct) {
+  for (const u of f.uses) if (u.node === n) {
+    const key = expUseId(u);
+    if (!selUses.has(key)) selDirect.get(n.key).push(key);
+    selUses.set(key, u);
+  }
 }
 function selBranch(n) {
   if (!selGroups.has(n.key))
     selGroups.set(n.key, [n.key, ...selDirect.get(n.key), ...n.children.flatMap(selBranch)]);
   return selGroups.get(n.key);
 }
+const orderedKeys = works.flatMap(selBranch);
+const keyOrder = new Map(orderedKeys.map((k,i) => [k,i]));
 // 浏览库存、播放预览和翻页不扩大默认导出范围。按用途筛选，避免跨集复用的文件带出其他集。
 let resultKeys = new Set(),
   visibleKeys = new Set();
+// 同一批结果内，开关预览、勾选一集时不重写其他卡片。切换范围时重新核对。
+let pickStates = new WeakMap();
 function updateResultKeys() {
+  pickStates = new WeakMap();
   const query = st.inventory ? { ...st, inventory: false } : st;
   resultKeys = new Set();
   for (const x of shownHits) {
@@ -68,8 +78,15 @@ function selState(keys, picks = st.picked) {
   return !n ? 'false' : n === keys.length ? 'true' : 'mixed';
 }
 // 同一批结果的下钻和返回共用勾选。取消本次全选时保留其他检索已选的同一文件。
+// A discarded history entry still contributes to the cumulative tray. Collapse
+// abandoned batches into one set without retaining unbounded navigation state.
+const archivedPicks = new Set();
+function archiveBatch(batch) {
+  if (batch !== st.batch && !st.history.some(h => h.batch === batch))
+    for (const key of batch) archivedPicks.add(key);
+}
 function selectionBatches() {
-  return new Set([st.batch, ...st.history.map((state) => state.batch)]);
+  return new Set([archivedPicks, st.batch, ...st.history.map((state) => state.batch)]);
 }
 function selChange(keys, add) {
   const others = add ? [] : [...selectionBatches()].filter((batch) => batch !== st.batch && batch.size);
@@ -150,7 +167,7 @@ function pickStatus() {
         : kindFor(st) === '全部'
           ? '全选当前命中'
           : '全选' + kindFor(st) + (groups.includes(kindFor(st)) ? '资料' : ''));
-    bulk.title = '只切换当前范围内的 ' + nf(selTotals(keys).count) + ' 条命中，包含未加载的结果。';
+    bulk.title = '只切换当前范围内的 ' + nf(scope.selected ? selTotals(keys).count : scope.total) + ' 条命中，包含未加载的结果。';
   }
   for (const b of $$('[data-record]')) {
     const selected = st.batch.has(b.dataset.record);
@@ -161,6 +178,8 @@ function pickStatus() {
     const x = records[b.dataset.pick],
       keys = selKeys(b),
       state = selState(keys, st.batch);
+    if (pickStates.get(b) === state) continue;
+    pickStates.set(b, state);
     const yes = state === 'true',
       some = state === 'mixed';
     // 其他版本可预览，只有当前分类内的文件才提供勾选。
@@ -199,7 +218,7 @@ function pickStatus() {
       b.innerHTML =
         (some ? selIcon(state) : ic(yes ? 'Check' : 'Plus', 15)) +
         (some ? '部分已选' : yes ? '已选' + caption : '选择' + caption);
-    } else b.innerHTML = selIcon(state);
+    } else if (some || b.querySelector('.selDash')) b.innerHTML = selIcon(state);
   }
 }
 let selTimer;
@@ -226,16 +245,18 @@ function selectedData(keys = st.picked, scope = '已选清单') {
     files = new Map(),
     info = new Map(),
     uses = [];
-  for (const w of works)
-    for (const key of selBranch(w)) {
-      if (!keys.has(key)) continue;
-      const u = selUses.get(key),
-        n = u ? u.node : nodes[key];
-      if (u) {
-        files.set(u.id, u);
-        uses.push(u);
-      } else direct.set(key, n);
-      for (const p of family(n)) info.set(p.key, p);
-    }
+  // Walk small selections directly in catalog order, scan once for full exports.
+  const order = keys.size < orderedKeys.length / 4
+    ? [...keys].sort((a,b) => keyOrder.get(a) - keyOrder.get(b))
+    : orderedKeys.filter(k => keys.has(k));
+  for (const key of order) {
+    const u = selUses.get(key), n = u ? u.node : nodes[key];
+    if (!n) continue;
+    if (u) {
+      files.set(u.id, u);
+      uses.push(u);
+    } else direct.set(key, n);
+    if (!info.has(n.key)) for (const p of family(n)) info.set(p.key, p);
+  }
   return { direct, files, uses, nodes: info, docs: [...direct.values()], scope };
 }

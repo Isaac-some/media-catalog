@@ -231,7 +231,7 @@ function drawExport(pos = 0) {
         : '仅导出本次在当前范围勾选的项目。') +
     '点作品名查看明细。' +
     (entries.some(w => draftBranch(w).length < selBranch(w).length) ? '只有确认扩大范围后，才会带出未命中的资料和文件。' : '') +
-    (entries.some(w => w.onlineVideos?.length) ? '在线预览不随清单导出。' : '') + '</p>';
+    (entries.some(w => w.onlineVideos?.length) ? '预览片段可导出示例地址。「更多视频」中的链接仅供观看。' : '') + '</p>';
   let alert = '';
   if (cumulative) {
     const current = resultSelection();

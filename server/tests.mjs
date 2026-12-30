@@ -77,6 +77,16 @@ test('项目样例 · 词条、同一原件和完整性',async t=>{
     const versions=(await suggest({q:'Shameless',field:'show'})).items;
     assert.deepEqual(versions.map(i=>i.identity).sort(),['tv_1906','tv_34307']);
   });
+  await t.test('缺少入库规格时，演示视频不能证明正片符合指定格式',async()=>{
+    for(const [work,count] of [['tv_97317',12],['tv_249188',16]]){
+      const unfiltered=await query({work});
+      assert.equal(unfiltered.coverage.hits,count);
+      const filtered=await query({work,format:'mp4'});
+      assert.equal(filtered.coverage.hits,0);
+      assert.equal(filtered.total,0);
+      assert.equal(filtered.complete,false);
+    }
+  });
   await t.test('原件同时满足格式与清晰度，覆盖全页，缺版不降级',async()=>{
     const work='tv_210757';
     const all=await query({work,limit:3});

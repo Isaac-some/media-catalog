@@ -46,8 +46,11 @@
 - `server/` 提供应用服务、媒体分段读取、词条索引和版本覆盖核对。访问 `/api/health`、`/api/suggest?field=person&q=张&limit=10` 或 `/api/features?work=tv_210757` 可查看本地接口。索引随数据文件变化重建。
 - `web/` 分离界面、业务模块、数据和媒体资源。演示片可以被同一集的多个样例版本复用。
 - `scripts/build.mjs` 校验公开数据及资源清单，生成带版本标记的 `dist/`。
-- `npm run check` 运行服务端测试、构建与 Chrome 端到端测试。后者分别检查本地服务和部署于子路径的静态版本。设置 DEMO_URL 后运行 `npm run test:e2e` 可回归检查已发布站点。
-- `.github/workflows/pages.yml` 在拉取请求中执行检查，主分支检查通过后部署 GitHub Pages，并比对线上提交版本。
+- `npm run check` 运行服务端测试、[历史规则与生成测试](tests/history.md)、构建与 Chrome 端到端测试。后者分别检查本地服务和部署于子路径的静态版本。设置 DEMO_URL 后运行 `npm run test:e2e` 可回归检查已发布站点。
+- `npm run test:properties` 单独执行生成测试，可通过 `PROPERTY_SEED` 指定可复现的输入。
+- `npm run test:proofs` 需要本地安装 Z3 和 Chrome，核对[规则、适用前提和反例](tests/invariants.md)，并将浏览器实际判断与模型比较。
+- `npm run benchmark` 在 Chrome 中测量已加载目录的查询、勾选与导出，输出毫秒中位数和第 90 百分位耗时。可用 `ROUNDS` 指定轮数，也可在 `--` 后依次传入两个版本的 web 目录。首轮只预热。布局测到浏览器完成排版，未计网络、图片解码和显示器刷新。独立计算只测对应函数，多次执行后计算每次平均耗时。
+- `.github/workflows/pages.yml` 在拉取请求和主分支中执行规则核验及完整回归，主分支检查通过后部署 GitHub Pages，并比对线上提交版本。
 
 本项目用于验证业务流程。未进行百万级数据压测。接入大规模数据时还需将结果查询、分组统计和批量导出放到后端，按页返回结果。
 

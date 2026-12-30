@@ -137,7 +137,7 @@ function build(db, catalog, clips, totals, levels) {
         : 'tos://demo-video-library/'+f.key+'/'+f.id+'.'+f.fmt;
     }
     file.run(f.id,f.key,f.kind,workOf(f.key),sn==null?null:+sn,en==null?null:+en,
-      f.quality||'',f.edition||'',String(f.fmt||'').toLowerCase(),JSON.stringify(payload));
+      f.quality||'',f.edition||'',f.demo && !f.sampleSpec ? '' : String(f.fmt||'').toLowerCase(),JSON.stringify(payload));
   }
   db.exec('COMMIT; PRAGMA optimize;');
   return {

@@ -28,13 +28,14 @@ function shelfHeader() {
   return '<h1>全部作品</h1><div class="shelfSwitch" role="group" aria-label="作品类型">' +
     buttons.join('') + '</div>';
 }
+let previousTree;
 function tree() {
   const prev = $('.navScroll')?.scrollTop || 0;
   let html =
     '<div class="navTitle"><b>作品目录</b>' +
     btn('collapse', ic('ChevronsDownUp', 16), 'iBtn', '收起目录') +
     '</div><div class="navScroll">';
-  const h = (n) => (n ? n.deep : allMatched).filter((x) => valid(x, n, st.tab)).length;
+  const h = (n) => n.deep.filter((x) => valid(x, n, st.tab)).length;
   const row = (n, title, total, extra = '') =>
     btn(
       'go:' + (n?.key || ''),
@@ -129,6 +130,8 @@ function tree() {
       ic('Database', 16) + works.length + ' 部作品 · ' + (localCatalog ? '数据说明' : '样本说明') + ic('Info', 15),
       'dataNote',
     );
+  if (previousTree === html) return;
+  previousTree = html;
   nav.innerHTML = html;
   if (prev) $('.navScroll').scrollTop = prev;
 }

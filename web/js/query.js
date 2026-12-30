@@ -52,6 +52,20 @@ const episodeTitles = DATA.nodes
   .filter((n) => n.lv === 2 && !/^第\s*\d+\s*集$/.test(n.name) && qnorm(n.name).length >= 2)
   .map((n) => [qnorm(n.name), n])
   .sort((a, b) => b[0].length - a[0].length);
+// 保留原来长词优先的次序，只比较首字符相同的候选。
+const prefixes = (items) => {
+  const buckets = new Map();
+  for (const item of items) {
+    const first = Array.isArray(item) ? item[0][0] : item[0];
+    if (!buckets.has(first)) buckets.set(first, []);
+    buckets.get(first).push(item);
+  }
+  return (text) => buckets.get(text[0]) || [];
+};
+const castStarting = prefixes(lookupCast);
+const rolesStarting = prefixes(lookupRoles);
+const titlesStarting = prefixes(episodeTitles);
+const showsStarting = prefixes(lookupShows);
 const number = (z) => {
   if (/^\d+$/.test(z)) return +z;
   const d = '零一二三四五六七八九';
@@ -166,7 +180,7 @@ function actorQuery(q, selectedWorks = [], selectedPeople = []) {
       continue;
     }
     // 例如「24」是作品原名，但「24集」「2400」仍然是集号或数值。
-    if ((v = lookupShows.find((n) =>
+    if ((v = showsStarting(t).find((n) =>
       t.startsWith(n) && !(/^\d+$/.test(n) && /^[\d季集年]/.test(t.slice(n.length)))
     ))) {
       const matches = showNames.get(v);
@@ -182,7 +196,7 @@ function actorQuery(q, selectedWorks = [], selectedPeople = []) {
       cut(v[0]);
       continue;
     }
-    if ((v = lookupCast.find(([n]) => t.startsWith(n)))) {
+    if ((v = castStarting(t).find(([n]) => t.startsWith(n)))) {
       stars.push(v[1]);
       cut(v[0]);
       continue;
@@ -262,7 +276,7 @@ function actorQuery(q, selectedWorks = [], selectedPeople = []) {
       if (prefix === '演员编号' || prefix === '人物编号') {
         if (!a) return fail(localCatalog ? '库内未找到该演员编号。' : '样本中未找到该演员编号。');
         stars.push(a.name);
-      } else if (!prefix && (v[3] || /^(19[5-9]|20)\d{2}$/.test(id))) {
+      } else if (!prefix && (v[3] || /^(?:19[5-9]\d|20\d{2})$/.test(id))) {
         if (year && year !== id) return fail('请只指定一个首播年份。');
         year = id;
       } else if (n) {
@@ -297,13 +311,13 @@ function actorQuery(q, selectedWorks = [], selectedPeople = []) {
       continue;
     }
     if (t.startsWith('角色')) {
-      const label = lookupRoles.find((k) => t.slice(2).startsWith(k));
+      const label = rolesStarting(t.slice(2)).find((k) => t.slice(2).startsWith(k));
       if (!label) return fail('没有找到该角色。');
       roles.push(label);
       cut('角色' + label);
       continue;
     }
-    if ((v = lookupRoles.find((k) => k.length >= 2 && t.startsWith(k)))) {
+    if ((v = rolesStarting(t).find((k) => k.length >= 2 && t.startsWith(k)))) {
       roles.push(v);
       cut(v);
       continue;
@@ -322,11 +336,11 @@ function actorQuery(q, selectedWorks = [], selectedPeople = []) {
       continue;
     }
     if (
-      (v = episodeTitles.find(
+      (v = titlesStarting(t).find(
         ([title, n]) => t.startsWith(title) && (!given.length || given.includes(n.show)),
       ))
     ) {
-      const possible = episodeTitles.filter(
+      const possible = titlesStarting(t).filter(
         ([title, n]) => title === v[0] && (!given.length || given.includes(n.show)),
       );
       if (possible.length > 1) return fail('多集重名，请加上剧名或集号。');
@@ -373,7 +387,8 @@ function actorQuery(q, selectedWorks = [], selectedPeople = []) {
     )
   )
     return null;
-  let found = works.filter(
+  const pool = actorNames.length ? Array.from(actorWorks.get(actorNames[0]) || []) : works;
+  const found = !restricted ? [] : pool.filter(
     (w) =>
       (!given.length || given.includes(w)) &&
       actorNames.every((name) => hasActor(w, name)) &&
@@ -431,20 +446,6 @@ function actorQuery(q, selectedWorks = [], selectedPeople = []) {
     if (level && sn == null && en == null && (!actorNames.length || level !== '剧') && !scope) type = level;
     else if (year && !scope && !actorNames.length && sn == null && en == null) type = '剧';
   }
-  const simple =
-    !!scope &&
-    !actorNames.length &&
-    !genres.length &&
-    !roles.length &&
-    !year &&
-    !fmt &&
-    !width &&
-    !height &&
-    !fileId &&
-    type === '全部' &&
-    titles(scope).some((s) => norm(s) === norm(q)) &&
-    sn === null &&
-    en === null;
   const ids =
     restricted && (!scope || actorNames.length || genres.length || roles.length)
       ? found.map((w) => w.key)
@@ -468,7 +469,6 @@ function actorQuery(q, selectedWorks = [], selectedPeople = []) {
     autoLevel,
     types,
     fx: fxFromTerms([...media, ...collections]),
-    simple,
     ids,
     node: scope?.key || '',
     q: queryLabel,
@@ -481,7 +481,6 @@ function actorQuery(q, selectedWorks = [], selectedPeople = []) {
     hOp,
     fmt,
     zGroup: g,
-    zCo: actorNames[1] || '',
     fileId,
     seasonNo: scope ? null : sn,
     episodeNo: scope ? null : en,

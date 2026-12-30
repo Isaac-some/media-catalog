@@ -16,14 +16,18 @@ function verExpected(n) {
     (e) => matchesPart(e, st) && fxMatch(e, st.fx) && (!actorMode() || st.inventory || scopeEligible(e)),
   );
 }
+function matchesFileSpec(x, s) {
+  if (!s.width && !s.height && !s.fmt && !s.formats.length) return true;
+  if (!x || (x.demo && !x.sampleSpec)) return false;
+  return (!s.fmt || x.fmt === s.fmt) &&
+    (!s.formats.length || s.formats.includes(x.fmt)) &&
+    fits(x.w, s.width, s.op) && fits(x.h, s.height, s.hOp);
+}
 function verFileOK(x, s) {
   return (
     (!s.qualities.length || s.qualities.includes(x.quality)) &&
     (!s.editions.length || s.editions.includes(x.edition)) &&
-    (!s.fmt || x.fmt === s.fmt) &&
-    (!s.formats.length || s.formats.includes(x.fmt)) &&
-    fits(x.w, s.width, s.op) &&
-    fits(x.h, s.height, s.hOp)
+    matchesFileSpec(x, s)
   );
 }
 function verCoverage(n, s = st) {
@@ -66,8 +70,7 @@ function verPass(n, s) {
   return verMemo.get(r.key);
 }
 function verCandidates(n) {
-  const local = (x) => x.kind === '正片' && (!n || contains(n, x.node));
-  return shownHits.filter((x) => local(x) && resultKeys.has(expUseId(x)));
+  return n ? featureHits.filter((x) => contains(n, x.node)) : featureHits;
 }
 function verCoverageText(c) {
   const p = c.root?.lv ? '本季' : '全剧';
@@ -84,10 +87,9 @@ function verCoverageText(c) {
 function verCard(n) {
   const files = verCandidates(n);
   if (!files.length) return '';
-  const c = verCoverage(n);
   const msg =
     verActive(st) || kindFor(st) === '正片'
-      ? verCoverageText(c)
+      ? verCoverageText(verCoverage(n))
       : uniq(files.map((x) => x.node)).length + ' 集正片 · ' + files.length + ' 份';
   return (
     '<div class="verCard"><span>' +

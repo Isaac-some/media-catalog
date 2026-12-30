@@ -129,9 +129,7 @@ const clean = () => ({
   episodeNo: null,
   subjects: [],
   query: '',
-  baseQuery: null,
   zGroup: '',
-  zCo: '',
   type: '全部',
   width: 0,
   op: '≥',
@@ -151,20 +149,15 @@ const st = {
   expanded: new Set(),
   picked: new Set(),
   history: [],
-  focus: null,
 };
 let shownHits = [],
   available = [],
-  allMatched = [],
+  featureHits = [],
   byKind = {},
   focusBefore,
   modalBack = '',
   activeItem,
-  selectedList = [],
-  suggestions = [],
-  cursor = 0;
-const escq = esc,
-  kindOf = (x, k) => k === '全部' || (x.isNode ? x.kind === k : x.uses.some((u) => u.kind === k));
+  selectedList = [];
 const titles = (n) =>
   [
     n.name,
@@ -183,13 +176,6 @@ const titles = (n) =>
           ]
         : []),
   ].filter(Boolean);
-const matchActors = (w, q) =>
-  q
-    .split(/[，、,+＆&]/)
-    .filter(Boolean)
-    .every((term) =>
-      w.actors.some((a) => [a.name, a.en, a.id, a.role].some((s) => norm(s).includes(norm(term)))),
-    );
 const contains = (p, n) => !p || n === p || n.key.startsWith(p.key + '_');
 function matchesPart(n, s) {
   if (s.seasonNo != null && (n.lv === 0 || (n.lv === 1 ? n : n.parent).num !== s.seasonNo)) return false;
@@ -208,99 +194,57 @@ function inQuery(n, x, u, s = st) {
   const w = n.show;
   if ((s.fileId && x.id !== s.fileId) || !matchesPart(n, s)) return false;
   if (s.year && w.date.slice(0, 4) !== s.year) return false;
-  if (s.actorNames.length && !s.inventory && !actorMatch(n, u, s)) return false;
-  if (!s.query) return true;
-  if (s.query.startsWith('file=')) return s.query.slice(5) === x.id;
-  if (s.query.startsWith('node=')) return n.key === s.query.slice(5) && x.isNode;
-  if (s.query.startsWith('scope=')) return contains(nodes[s.query.slice(6)], n);
-  return s.query.startsWith('shows=') && matchesWork(w, s);
+  if (s.query && !matchesWork(w, s)) return false;
+  return !s.actorNames.length || s.inventory || actorMatch(n, u, s);
 }
 function eligible(x, u, s = st) {
   const n = u ? u.node : x,
     k = u ? u.kind : n.kind;
   if (
-    !inQuery(n, x, u, s) ||
     (s.type !== '全部' && s.type !== k) ||
     (s.types.length && !s.types.includes(k)) ||
+    !inQuery(n, x, u, s) ||
     !fxMatch(n, s.fx)
   )
     return false;
   if (s.sameEpisode && !s.inventory && (n.lv !== 2 || !s.actorNames.every((a) => hasDirect(n, a))))
     return false;
-  if (s.formats.length && (!u || !s.formats.includes(u.fmt))) return false;
-  if (verActive(s) && (!u || k !== '正片' || !verFileOK(u, s) || (s.complete && !verPass(n, s))))
-    return false;
-  if (u?.demo && !u.sampleSpec && (s.formats.length || s.fmt || s.width || s.height)) return false;
-  if (s.width || s.height || s.fmt)
-    return !!u && fits(u.w, s.width, s.op) && fits(u.h, s.height, s.hOp) && (!s.fmt || u.fmt === s.fmt);
-  return true;
+  if (!verActive(s)) return matchesFileSpec(u, s);
+  return !!u && k === '正片' && verFileOK(u, s) && (!s.complete || verPass(n, s));
 }
 const within = (n, u, s = st) => (s.direct && n === s.node ? u.node === n : contains(n, u.node));
 function valid(x, n, t = '全部', s = st) {
   if (x.isNode)
     return (
-      (!s.direct || n !== s.node) && contains(n, x) && eligible(x, null, s) && (t === '全部' || x.kind === t)
+      (t === '全部' || x.kind === t) && (!s.direct || n !== s.node) && contains(n, x) && eligible(x, null, s)
     );
-  return x.uses.some((u) => within(n, u, s) && eligible(x, u, s) && (t === '全部' || u.kind === t));
+  return x.uses.some((u) => (t === '全部' || u.kind === t) && within(n, u, s) && eligible(x, u, s));
 }
 const activeUses = (x, s = st) =>
   x.uses.filter((u) => within(s.node, u, s) && eligible(x, u, s) && (s.tab === '全部' || u.kind === s.tab));
-const scopeMatches = (n, s = st) => (n ? n.deep : all).filter((x) => valid(x, n, '全部', s));
+// 同一原件可以有多个用途。索引只缩小候选范围，每个用途仍要核对归属和条件。
+const byType = new Map();
+for (const x of all) {
+  for (const k of x.isNode ? [x.kind] : uniq(x.uses.map((u) => u.kind))) {
+    if (!byType.has(k)) byType.set(k, []);
+    byType.get(k).push(x);
+  }
+}
+function scopeMatches(n, s = st) {
+  const pool = n ? n.deep : s.type === '全部' ? all : byType.get(s.type) || [];
+  return pool.filter((x) => valid(x, n, '全部', s));
+}
 let hitOrder = new Map();
 const hitIn = (n) => n.deep.filter(x => hitOrder.has(x) && valid(x, n, st.tab))
   .sort((a,b) => hitOrder.get(a) - hitOrder.get(b));
 const kindFor = (s) => (s.tab === '全部' ? s.type : s.tab);
-function asView(plan, raw) {
-  const {
-    omitSeasonAt,
-    autoLevel,
-    ids,
-    node,
-    actorNames,
-    zGroup,
-    zCo,
-    year,
-    type,
-    width,
-    op,
-    height,
-    hOp,
-    fmt,
-    q,
-    fileId,
-    seasonNo,
-    episodeNo,
-    subjects,
-  } = plan;
+function asView({ ids, node, ...conditions }, raw) {
   return {
     ...clean(),
-    qualities: plan.qualities || [],
-    editions: plan.editions || [],
-    formats: plan.formats || [],
-    types: plan.types || [],
-    complete: !!plan.complete,
-    sameEpisode: !!plan.sameEpisode,
-    fx: plan.fx || {},
+    ...conditions,
     query: ids ? 'shows=' + ids.join(',') : '',
     node: nodes[node] || null,
-    omitSeasonAt,
-    autoLevel,
-    q,
     raw,
-    actorNames,
-    zGroup,
-    zCo,
-    year,
-    type,
-    width,
-    op,
-    height,
-    hOp,
-    fmt,
-    fileId,
-    seasonNo,
-    episodeNo,
-    subjects,
   };
 }
 function roster(s) {
@@ -312,16 +256,6 @@ function roster(s) {
       (!s.year || w.date.startsWith(s.year)) &&
       ((s.seasonNo == null && s.episodeNo == null) || w.deep.some((n) => n.isNode && matchesPart(n, s))),
   );
-}
-function planSummary(plan) {
-  const s = asView(plan, ''),
-    hits = scopeMatches(s.node, s),
-    kind = kindFor(s);
-  if (s.actorNames.length) {
-    const first = '名单关联 ' + roster(s).length + ' 部';
-    return first + ' · ' + (kind === '全部' ? '' : kind + ' ') + '命中 ' + nf(hits.length) + ' 条';
-  }
-  return (s.node ? full(s.node) : kind === '全部' ? '组合筛选' : kind) + ' · ' + nf(hits.length) + ' 条';
 }
 let rosterList = [];
 const shownUses = (x) =>
@@ -379,10 +313,9 @@ function getKinds(arr) {
 const currentTitle = () => (st.node ? label(st.node) : '全部作品');
 function buildCounts() {
   verMemo.clear();
-  allMatched = scopeMatches(null);
-  available = st.node ? scopeMatches(st.node) : allMatched;
+  available = scopeMatches(st.node);
   byKind = getKinds(available);
-  shownHits = sorted(available.filter((x) => valid(x, st.node, st.tab)));
+  shownHits = sorted(st.tab === '全部' ? available : available.filter((x) => valid(x, st.node, st.tab)));
   hitOrder = new Map(shownHits.map((x, i) => [x, i]));
   rosterList = actorMode()
     ? roster(st).filter(
@@ -391,4 +324,5 @@ function buildCounts() {
       )
     : [];
   updateResultKeys();
+  featureHits = shownHits.filter((x) => x.kind === '正片' && resultKeys.has(expUseId(x)));
 }

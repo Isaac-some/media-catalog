@@ -84,16 +84,7 @@ function searchTerms(terms, sort = '默认顺序') {
     selToast(p?.error || '请核对检索条件');
     return;
   }
-  search(termText(terms), 'parsed:' + encodeURIComponent(JSON.stringify(p)), sort);
-}
-function removeTerm(i) {
-  const ts = termsFor(st),
-    item = ts[i];
-  if (!item) return;
-  const next = ts.filter(
-    (t, j) => j !== i && !(t.key === 'guest' && item.key === 'person' && item.text === st.actorNames[0]),
-  );
-  searchTerms(next);
+  search(termText(terms), p, sort);
 }
 const singleTerm = new Set([
   'season',

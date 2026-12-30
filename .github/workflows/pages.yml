@@ -23,6 +23,11 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify catalog rules against Z3 and Chrome
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          npm run test:proofs
       - run: npm run check
       - uses: actions/upload-pages-artifact@v4
         if: github.ref == 'refs/heads/main'

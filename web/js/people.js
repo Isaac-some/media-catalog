@@ -48,8 +48,21 @@ for (const a of fullCast) {
   peopleByName.set(a.name, s);
 }
 const nameMatches = (a, name) => a.name === name || namesById.get(actorId(a)) === name;
-const hasDirect = (n, name) => castOf(n).some((a) => nameMatches(a, name));
-const hasActor = (w, name) => allCast(w).some((a) => nameMatches(a, name));
+// 作品按名单反查，集级判断仍使用本集的记录，不从整剧推断。
+const actorWorks = new Map();
+const namesIn = (list) => new Set(list.flatMap((a) => [a.name, namesById.get(actorId(a))]).filter(Boolean));
+for (const w of works) {
+  for (const name of namesIn(allCast(w))) {
+    if (!actorWorks.has(name)) actorWorks.set(name, new Set());
+    actorWorks.get(name).add(w);
+  }
+}
+const directNames = new WeakMap();
+function hasDirect(n, name) {
+  if (!directNames.has(n)) directNames.set(n, namesIn(castOf(n)));
+  return directNames.get(n).has(name);
+}
+const hasActor = (w, name) => actorWorks.get(name)?.has(w) ?? false;
 const isGuest = (n, name) => n.lv === 2 && (n.guests || []).some((a) => nameMatches(a, name));
 const scopeEligible = (n, s = st) =>
   n?.lv === 2 &&
@@ -232,7 +245,6 @@ function changePair(p) {
     actorNames: r.actorNames,
     sameEpisode: st.sameEpisode && r.actorNames.length > 1,
     zGroup: r.zGroup,
-    zCo: r.zCo,
     limit: 36,
   });
   render();
@@ -518,6 +530,12 @@ function help() {
   );
 }
 
+let lastWorkQuery, matchedWorkIds;
 function matchesWork(w, s = st) {
-  return s.query.startsWith('shows=') && (',' + s.query.slice(6) + ',').includes(',' + w.key + ',');
+  if (!s.query.startsWith('shows=')) return false;
+  if (lastWorkQuery !== s.query) {
+    lastWorkQuery = s.query;
+    matchedWorkIds = new Set(s.query.slice(6).split(','));
+  }
+  return matchedWorkIds.has(w.key);
 }
