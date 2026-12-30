@@ -61,14 +61,14 @@ function selNode(n) {
   const open = selOpened.has(key),
     complete = selected.length === branch.length;
   const entire = complete && branch.length === selBranch(n).length;
-  const hint = !selected.length ? '未选' : !complete ? '部分已选' : entire ? '已选' + selKinds[n.lv] : '已选';
+  const hint = !selected.length ? '未选' : !complete ? '部分已选' : entire ? '已选' + (isMovie(n) ? '全片' : selKinds[n.lv]) : '已选';
   const note =
     (s.eps && n.lv < 2 ? episodeRange(selected) + ' · ' : '') + s.docs + ' 条资料 · ' + s.files + ' 份文件';
   const toggle =
     n.lv === 0 && exportDraft.expanded.has(key)
       ? btn('selRestore:' + key, '恢复默认', 'textBtn', '恢复《' + n.name + '》扩大前的选项')
       : n.lv === 0 && selected.length && branch.length < selBranch(n).length
-        ? btn('selExpand:' + key, '扩大到全剧', 'textBtn', '查看包含《' + n.name + '》全部资料和文件后的数量')
+        ? btn('selExpand:' + key, isMovie(n) ? '扩大到全片' : '扩大到全剧', 'textBtn', '查看包含《' + n.name + '》全部资料和文件后的数量')
         : '';
   const row =
     '<div class="selRow">' +
@@ -77,7 +77,7 @@ function selNode(n) {
       'selOpen:' + key,
       ic(open ? 'ChevronDown' : 'ChevronRight', 16) +
         '<span><b>' +
-        esc(label(n)) +
+        esc(directoryName(n)) +
         '</b><small>' +
         note +
         '</small></span>',
@@ -103,7 +103,7 @@ function selNode(n) {
       '<div class="selLeaf">' +
       selTick('selMeta:' + key, [key], '选择' + label(n) + '本层资料') +
       '<span>' +
-      ['本剧资料', '本季资料', '本集资料'][n.lv] +
+      (isMovie(n) ? '电影资料' : ['本剧资料', '本季资料', '本集资料'][n.lv]) +
       '</span>' +
       (branch.length > 1
         ? btn('selOnly:' + key, '只留本层资料', 'textBtn', '只保留' + full(n) + '的资料，取消其所有下级')
@@ -169,14 +169,13 @@ function scopePrompt(n, selected) {
     return (
       '<div class="scopeExpand"><b>包含《' +
       esc(n.name) +
-      '》全剧的资料和文件？</b>' +
+      '》的全部资料和文件？</b>' +
       '<p>将增加 ' +
-      nf(after.eps - before.eps) +
-      ' 集，新增 ' +
+      (isMovie(n) ? '' : nf(after.eps - before.eps) + ' 集，新增 ') +
       nf(after.docs - before.docs) +
       ' 条资料和 ' +
       nf(after.files - before.files) +
-      ' 份文件。仅对本次导出生效，其他剧保持原范围。</p>' +
+      ' 份文件。仅对本次导出生效，其他作品保持原范围。</p>' +
       '<div>' +
       btn('selCancel', '取消', 'soft') +
       btn('selConfirm:' + n.key, '确认扩大', 'primary') +
@@ -187,7 +186,7 @@ function scopePrompt(n, selected) {
   const original = selected.filter((k) => exportDraft.base.has(k));
   const added = selTotals(selected).count - selTotals(original).count;
   return (
-    '<div class="scopeAdded">已展开全剧供选择' +
+    '<div class="scopeAdded">已展开全部内容供选择' +
     (added ? '，本次另含原清单外的 ' + nf(added) + ' 项' : '') +
     '</div>'
   );
@@ -218,7 +217,7 @@ function drawExport(pos = 0) {
     nf(d.direct.size + d.files.size) +
     ' 项 · ' +
     titleCount +
-    ' 部剧</strong>' +
+    ' 部作品</strong>' +
     (cumulative
       ? btn('expClear', '清空清单', 'textBtn')
       : btn('selReset', '重置范围', 'textBtn', '恢复打开清单时的范围')) +
@@ -230,7 +229,9 @@ function drawExport(pos = 0) {
       : scope === '命中清单'
         ? '结果页未勾选，默认导出当前范围的全部命中。'
         : '仅导出本次在当前范围勾选的项目。') +
-    '点剧名查看明细。只有确认「扩大到全剧」才会带出该剧的其他资料和文件。</p>';
+    '点作品名查看明细。' +
+    (entries.some(w => draftBranch(w).length < selBranch(w).length) ? '只有确认扩大范围后，才会带出未命中的资料和文件。' : '') +
+    (entries.some(w => w.onlineVideos?.length) ? '在线预览不随清单导出。' : '') + '</p>';
   let alert = '';
   if (cumulative) {
     const current = resultSelection();

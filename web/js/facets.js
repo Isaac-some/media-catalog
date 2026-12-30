@@ -1,10 +1,10 @@
 'use strict';
-const fxEnums = { genre: '题材', area: '出品地区', lang: '原始语言', spoken: '对白语言', status: '播出状态' };
-const fxSearch = { network: '播出平台', company: '制作公司', director: '导演', writer: '编剧' };
+const fxEnums = { medium: '作品类型', genre: '题材', area: '出品地区', lang: '原始语言', spoken: '对白语言', status: '播出状态' };
+const fxSearch = { network: '播出平台', company: '制作公司', director: '导演', writer: '编剧', collection: '电影合集' };
 const fxRanges = {
-  year: ['首播年份', 1, 9999, true],
-  rating: ['TMDB 剧评分', 0, 10, false],
-  runtime: ['单集时长（分钟）', 1, null, true],
+  year: ['首播或上映年份', 1, 9999, true],
+  rating: ['TMDB 作品评分', 0, 10, false],
+  runtime: ['电影或单集时长（分钟）', 1, null, true],
   episodes: ['全剧总集数', 1, null, true],
 };
 let fxCache;
@@ -16,15 +16,16 @@ function fxIndex() {
     labels = { ...fxEnums, ...fxSearch };
   function fxAdd(field, name, node, staff) {
     if (!name) return;
-    const kind = staff ? ['整剧', '分季', '单集'][node.lv] + labels[field] : labels[field];
-    const code = field + '|' + node.lv + '|' + (staff?.人物编号 || name);
+    const kind = staff ? ['作品', '分季', '单集'][node.lv] + labels[field] : labels[field];
+    const collection = field === 'collection' ? node.collection : null;
+    const code = field + '|' + node.lv + '|' + (staff?.人物编号 || collection?.id || name);
     let item = ids.get(code);
     if (!item) {
       const key = 'fx_' + field + '_' + list.length;
       item = {
         key,
         fxValue: key,
-        text: kind + ' · ' + name,
+        text: field === 'medium' ? name : kind + ' · ' + name,
         alias: [name, kind + name],
         refs: new Set(),
         field,
@@ -39,11 +40,15 @@ function fxIndex() {
     }
     if (staff)
       item.alias = uniq([...item.alias, name, staff.原文姓名, String(staff.人物编号 || '')].filter(Boolean));
+    if (collection)
+      item.alias = uniq([...item.alias, collection.originalName, collection.id && '合集' + collection.id].filter(Boolean));
     item.refs.add(node.show.key);
     item.owners.add(node.key);
   }
   for (const w of works) {
     const info = tm(w);
+    fxAdd('medium', w.kind === '电影' ? '电影' : '电视剧', w);
+    fxAdd('collection', w.collection?.name, w);
     for (const f of ['genre', 'area', 'lang', 'spoken', 'status', 'network', 'company']) {
       const vals = f === 'genre' ? w.genres : info[labels[f]];
       for (const value of Array.isArray(vals) ? vals : [vals]) fxAdd(f, value, w);
@@ -64,7 +69,7 @@ function fxIndex() {
   }
   for (const it of list) {
     if (dup.has(it.text) && it.staffId) it.text += '（' + it.staffId + '）';
-    it.forms = uniq([it.text, ...it.alias].map(norm));
+    it.forms = uniq([it.text, ...it.alias].map(qnorm));
     it.identity = it.key;
     it.detail = [...it.refs]
       .slice(0, 2)
@@ -84,7 +89,7 @@ function fxMatch(n, fx) {
         key === 'year'
           ? Number(w.date?.slice(0, 4))
           : key === 'runtime'
-            ? n.lv === 2 && n.min
+            ? (n.lv === 2 || n.kind === '电影') && n.min
             : tm(w)[key === 'rating' ? '评分' : '总集数'];
       if (
         !x ||
@@ -105,6 +110,14 @@ function fxMatch(n, fx) {
     }
   }
   return true;
+}
+// 演员片单只核对作品归属，不要求每部作品都有符合条件的文件。
+function fxWorkMatch(w, fx) {
+  if (!fx?.medium && !fx?.collection) return true;
+  if (!fxCache) fxIndex();
+  return [fx.medium, fx.collection].every((ids) =>
+    !ids || ids.some((id) => fxCache.byKey.get(id)?.owners.has(w.key))
+  );
 }
 function fxTerms(fx) {
   if (!fxCache) fxIndex();
@@ -264,7 +277,7 @@ function fxInit(s) {
       idx = 0,
       rows = [];
     function fxSuggest() {
-      const word = norm(query.value);
+      const word = qnorm(query.value);
       rows = word
         ? options
             .filter((x) => !selected.has(x.key) && x.forms.some((v) => v.includes(word)))

@@ -88,6 +88,10 @@ function init() {
         if (t) return search(t.title, t.action);
         return;
       }
+      case 'online':
+        return openOnline(n, el.dataset.onlineKey);
+      case 'shelf':
+        return openShelf(p);
       case 'home':
       case 'clearQ':
         return search('', 'blank');

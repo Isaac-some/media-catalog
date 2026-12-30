@@ -1,8 +1,13 @@
 'use strict';
+const sameName = new Set(works.filter(w => works.some(other => w !== other && w.name === other.name)).map(w => w.name));
+function directoryName(n) {
+  if (n.lv || !sameName.has(n.name)) return label(n);
+  return label(n) + ' · ' + (isMovie(n) ? '电影' : '剧') + ' ' + n.date.slice(0,4);
+}
 function tree() {
   const prev = $('.navScroll')?.scrollTop || 0;
   let html =
-    '<div class="navTitle"><b>剧集目录</b>' +
+    '<div class="navTitle"><b>作品目录</b>' +
     btn('collapse', ic('ChevronsDownUp', 16), 'iBtn', '收起目录') +
     '</div><div class="navScroll">';
   const h = (n) =>
@@ -19,9 +24,12 @@ function tree() {
   html +=
     btn(
       'home',
-      ic('Layers', 16) + '<span>全部剧集</span><em>' + works.length + ' 部</em>',
-      'treeRow ' + (!st.node && !st.q && !st.fmt ? 'current' : ''),
+      ic('Layers', 16) + '<span>全部作品</span><em>' + works.length + ' 部</em>',
+      'treeRow ' + (!st.shelf && !st.node && !st.q && !st.fmt ? 'current' : ''),
     ) + '';
+  if (batchWorks.length) html += btn('shelf:all', ic('Film',16) +
+    '<span>新入库作品</span><em>' + batchWorks.length + ' 部</em>',
+    'treeRow ' + (st.shelf ? 'current' : ''));
   function sub(n) {
     const ex = st.expanded.has(n.key);
     let s =
@@ -35,7 +43,7 @@ function tree() {
         (ex ? '折叠' : '展开') + label(n),
       ) +
       selLevel(n) +
-      row(n, label(n), h(n)) +
+      row(n, directoryName(n), h(n)) +
       '</div>';
     if (ex) {
       s +=
@@ -44,7 +52,7 @@ function tree() {
           ? btn(
               'direct:' + n.key,
               '<span>' +
-                (n.lv ? '本季直属' : '整剧直属') +
+                (n.lv ? '本季直属' : isMovie(n) ? '电影素材' : '整剧直属') +
                 '</span><em>' +
                 n.direct.filter((x) =>
                   x.uses.some(
@@ -74,12 +82,12 @@ function tree() {
     (localCatalog
       ? ''
       : btn('z:all', ic('Search', 14) + '<span>搜索张颂文</span>', 'treeRow shortcut actorShortcut')) +
-    '<div class="treeSub">剧名<span>' +
+    '<div class="treeSub">作品<span>' +
     (related.length ? '关联素材' : st.inventory ? '库存条数' : '命中条数') +
     '</span></div>' +
     works
       .filter(
-        (w) => (!st.query.startsWith('shows=') || matchesWork(w)) && (!st.year || w.date?.startsWith(st.year)),
+        (w) => fxWorkMatch(w, st.fx) && (!st.query.startsWith('shows=') || matchesWork(w)) && (!st.year || w.date?.startsWith(st.year)),
       )
       .map(sub)
       .join('') +
@@ -100,7 +108,7 @@ function tree() {
     '</div>' +
     btn(
       'help',
-      ic('Database', 16) + works.length + ' 部剧 · ' + (localCatalog ? '数据说明' : '样本说明') + ic('Info', 15),
+      ic('Database', 16) + works.length + ' 部作品 · ' + (localCatalog ? '数据说明' : '样本说明') + ic('Info', 15),
       'dataNote',
     );
   nav.innerHTML = html;
@@ -109,7 +117,7 @@ function tree() {
 function crumbs() {
   let s =
     btn('side', ic('PanelLeft', 17), 'iBtn', '显示或隐藏目录') +
-    btn('go:', st.q ? '检索结果' : '全部剧集', !st.node ? 'last' : '');
+    btn('go:', st.shelf && st.node ? '新入库作品' : st.q ? '检索结果' : '全部作品', !st.node ? 'last' : '');
   if (st.node)
     s += family(st.node)
       .map((n) => ic('ChevronRight', 13) + btn('go:' + n.key, esc(levelName(n)), st.node === n ? 'last' : ''))

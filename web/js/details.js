@@ -1,5 +1,5 @@
 'use strict';
-const levelTitle = (n) => ['剧集资料', '本季资料', '单集资料'][n.lv];
+const levelTitle = (n) => isMovie(n) ? '电影资料' : ['剧集资料', '本季资料', '单集资料'][n.lv];
 function recordLink(n, text, style) {
   return btn('detail:' + n.key, esc(text), style, '查看' + full(n) + '的详细资料', 'aria-haspopup="dialog"');
 }
@@ -42,6 +42,7 @@ function seriesScope(n) {
   return { source, local, same: source === local };
 }
 function overviewMeta(n) {
+  if (isMovie(n)) return ['电影', n.date && n.date + ' 上映', n.min && n.min + ' 分钟', n.genres.join(' / ')];
   const a = tm(n);
   if (n.lv === 0) {
     const scope = seriesScope(n);
@@ -80,7 +81,7 @@ function hero(n) {
       .filter(Boolean)
       .map((v) => '<span>' + esc(v) + '</span>')
       .join('');
-  const intro = n.desc || a.宣传语;
+  const intro = n.desc || a.宣传语 || (n.lv === 0 && n.alt !== n.name && n.alt);
   const pick = check(n, true);
   const info = btn(
     'detail:' + n.key,
@@ -98,6 +99,7 @@ function hero(n) {
     '</div>' +
     levelIntro(n, intro) +
     '<div class="metaActions">' +
+    onlineEntry(n) +
     info +
     pick +
     '</div></div></div>'
@@ -236,12 +238,15 @@ function castInfo(title, cast, season = false) {
 function recordInfo(n) {
   const a = tm(n),
     b = imdbOf(n),
-    kind = ['整剧', '本季', '本集'][n.lv];
+    kind = isMovie(n) ? '电影' : ['整剧', '本季', '本集'][n.lv];
   let fields = [],
     more = [];
   if (n.lv === 0) {
     const scope = seriesScope(n);
-    fields = [
+    fields = isMovie(n) ? [
+      ['片名', n.name], ['原名', n.alt], ['上映日期', n.date], ['时长', n.min && n.min + ' 分钟'],
+      ['题材', n.genres], ['所属合集', n.collection?.name], ['合集编号', n.collection?.id],
+    ] : [
       ['原剧名', n.alt],
       ['题材', n.genres],
       ['节目类型', a.节目类型],
@@ -304,7 +309,7 @@ function recordInfo(n) {
     textBlock('制作与发行', more) +
     staffInfo(n) +
     (n.lv === 2 ? castInfo('单集客串名单', n.guests) : '') +
-    castInfo(['剧演员表', '本季演员表', '集演员表'][n.lv], actorList(n), n.lv === 1) +
+    castInfo(isMovie(n) ? '电影演员表' : ['剧演员表', '本季演员表', '集演员表'][n.lv], actorList(n), n.lv === 1) +
     textBlock('资料归属', ids)
   );
 }
@@ -320,6 +325,7 @@ function details(n, focusCredits = false) {
   const title = head(levelTitle(n) + ' · ' + full(n));
   const toolbar =
     '<div class="mFoot">' +
+    onlineEntry(n, 'soft') +
     btn('jump:' + n.key, '查看全部资源', 'soft') +
     (n.lv === 2 ? btn('epWhole:' + n.key, '选择整集…', 'soft') : check(n, true)) +
     '</div>';
@@ -349,6 +355,7 @@ function details(n, focusCredits = false) {
     本季演员表: '演员',
     集演员表: '演员',
     剧演员表: '演员',
+    电影演员表: '演员',
     资料归属: '资料编号',
   };
   let jump = null;

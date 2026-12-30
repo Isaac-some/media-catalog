@@ -95,7 +95,7 @@ function creditRows(w, name) {
     guest = ep.filter((n) => isGuest(n, name));
   const rows = [];
   if (hasDirect(w, name) && (st.zGroup !== 'guest' || name !== st.actorNames[0]))
-    rows.push(['剧演员表', '', [w]]);
+    rows.push([isMovie(w) ? '电影演员表' : '剧演员表', '', [w]]);
   if (main.length) rows.push(['集演员表', seriesRanges(main), main]);
   if (guest.length) rows.push(['单集客串名单', seriesRanges(guest), guest]);
   return rows;
@@ -173,7 +173,7 @@ function scopeContext(n) {
   if (st.inventory) evidence = '已放宽演员范围，其他筛选条件仍生效';
   else if (related.length) evidence = '未直接命中' + kindFor(st) + '，下方列出关联剧目的库存，供手动核对';
   else if (multi && !st.sameEpisode)
-    evidence += (evidence ? '　' : '') + '按' + names[0] + '的记录检索，其他演员只需在同一部剧中';
+    evidence += (evidence ? '　' : '') + '按' + names[0] + '的记录检索，其他演员只需在同一部作品中';
   else if (!n)
     evidence = st.sameEpisode
       ? '按同一集的名单匹配'
@@ -202,6 +202,7 @@ function suggestionsForActor() {
   const plays = works.filter(
     (w) =>
       seed?.ids?.includes(w.key) &&
+      fxWorkMatch(w, st.fx) &&
       (!st.year || w.date?.startsWith(st.year)) &&
       (st.zGroup !== 'guest' || matchedEps(w).length),
   );
@@ -237,13 +238,14 @@ function changePair(p) {
   render();
 }
 function pageHeader(matched) {
+  if (st.shelf) return shelfHeader();
   if (localCatalog && !actorMode())
     return '<div class="pageTitle"><h1>影视资源</h1><span>' + works.length + ' 部剧</span></div>';
   if (!actorMode())
     return (
       '<div class="pageTitle"><h1>影视资源</h1><span>' +
       works.length +
-      ' 部剧 · 库内样本</span><span class="sp"></span>' +
+      ' 部作品 · 库内样本</span><span class="sp"></span>' +
       btn('z:all', ic('Search', 15) + '搜索张颂文', 'textBtn') +
       '</div>'
     );
@@ -277,7 +279,7 @@ function pageHeader(matched) {
     title +
     '</h1><span>名单关联 ' +
     rosterList.length +
-    ' 部剧</span></div><p>名单记录表示演员与剧集有关，不能据此判断演员是否出现在某张剧照中。</p></div><span class="sp"></span>' +
+    ' 部作品</span></div><p>名单记录表示演员与作品有关，不能据此判断演员是否出现在某张剧照中。</p></div><span class="sp"></span>' +
     btn('filmography', ic('BookOpen', 16) + '本次片单', 'filterBtn') +
     '</div>' +
     (pins.length
@@ -337,13 +339,13 @@ function showCard(n) {
       '<span class="shade"></span><div class="over"><h2>' +
       esc(n.name) +
       '</h2><span>' +
-      esc([n.date?.slice(0, 4), n.genres?.slice(0, 2).join(' / ')].filter(Boolean).join('　')) +
+      esc([isMovie(n) ? '电影' : '电视剧', n.date?.slice(0, 4), n.genres?.slice(0, 2).join(' / ')].filter(Boolean).join('　')) +
       '</span></div>',
     'cover',
     n.name,
   );
   let evidence = '',
-    info = '剧集资料';
+    info = levelTitle(n);
   if (actorMode()) {
     const rows =
         st.sameEpisode && !st.inventory
@@ -359,7 +361,7 @@ function showCard(n) {
         rows
           .filter((r) => r[1])
           .map((r) => r[1])
-          .join('，') || '仅匹配到剧资料';
+          .join('，') || (isMovie(n) ? '仅匹配到电影资料' : '仅匹配到剧资料');
     info = '查看名单';
     evidence =
       btn(
@@ -383,7 +385,7 @@ function showCard(n) {
     '<article class="showCard actorCard">' +
     '<div class="seriesVisual">' +
     title +
-    overFilm(lead) +
+    (lead ? overFilm(lead) : onlineEntry(n, 'coverPlay cardOnline')) +
     pick +
     '</div><div class="showBody">' +
     evidence +
@@ -395,7 +397,7 @@ function showCard(n) {
     (lead ? ['正片', '预告片', '剧照', '海报'] : ['剧照', '海报', '背景图', '人物照']).map(chip).join('') +
     '</div>' +
     verCard(n) +
-    '<div class="qty"><div class="stockQty">全剧库存　' +
+    '<div class="qty"><div class="stockQty">' + (isMovie(n) ? '电影库存　' : '全剧库存　') +
     stock.join(' · ') +
     '</div><span class="sp"></span>' +
     btn((actorMode() ? 'credits:' : 'detail:') + n.key, info, 'textBtn') +
@@ -449,7 +451,7 @@ function filmography(pos = 0) {
 }
 function filmCsv() {
   const rows = [
-    ['剧名', '首播年份', '演员', '记录来源', '季集', '饰演角色'],
+    ['作品名', '首播或上映年份', '演员', '记录来源', '季集', '饰演角色'],
     ...filmList().flatMap((w) =>
       st.actorNames.flatMap((name) =>
         creditRows(w, name).map(([type, scope, ns]) => [
@@ -488,7 +490,7 @@ function filmCsv() {
 function help() {
   const exportHelp =
     '<h3>勾选和导出</h3><p>没有勾选时，点「导出命中」可导出当前分类的全部命中，包含还没加载的结果。勾选后，点「导出已选」只导出当前范围内勾选的项目。重新搜索不会带入旧勾选，需要合并多次选择时可打开右上角的「累计清单」。</p>' +
-    '<p>分层聚合中，勾选剧、季、集只选中这一级下符合条件的项目。只看「集」时只导出集资料。需要某部剧的全部资料和文件时，在导出清单中对该剧点「扩大到全剧」，核对增加的集数和文件数后确认。点「恢复默认」可撤回这次扩大。</p>' +
+    '<p>分层聚合中，勾选电影、剧、季、集只选中这一级下符合条件的项目。只看「集」时只导出集资料。需要某部剧的全部资料和文件时，在导出清单中对该剧点「扩大到全剧」，核对增加的集数和文件数后确认。点「恢复默认」可撤回这次扩大。</p>' +
     '<p>手动选择导出字段，悬停可核对中文名和英文原名。CSV 中每条资料单列一行，同一文件有多种用途或归属时分行列出。伴随 JSON 按编号共享父级资料。两份清单均不含原件。</p>';
   if (localCatalog)
     return openPanel(
@@ -503,13 +505,13 @@ function help() {
   openPanel(
     'pop',
     head('样本与统计说明') +
-      '<div class="mBody about"><h3>关键词检索</h3><p>直接在顶部检索框输入关键词，点词条或按 Tab 添加。可连续选择，再点「搜索」或按回车。输入宽度、年份或集号也能加条件。点「清空重选」开始新检索。每次显示 10 个匹配词条，点「加载更多」继续看。已有条件时优先显示相关词条。点词条上的 × 只移除这一项。可选择多个素材类型、格式或清晰度。同一项符合其中一个即可，跨项要同时满足。选多部剧时一起查，其他条件需要同时满足。</p><p>例如先选张颂文，再加海报。没有直接命中时，另列关联剧目的海报供核对。这些海报只有手动勾选后才会加入清单。</p><h3>演员检索</h3><p>查找剧演员表、集演员表和单集客串名单里实际收录的人。只在单集名单中找到时，所属剧和季用于定位。剧演员表有记录时，剧资料单独计一条。未列出某集不代表演员没有出演。</p><p>查两位演员时，先按第一位演员查找，再用第二位筛选同剧作品。同剧不代表同集，集名单不能用于判断谁出现在图片中。</p><h3>统计与归属</h3><p>「全部」含命中的资料、图片和视频，同一文件去重。点剧名、季名或集名可以查看对应资料，关闭后仍在原处。点开季，上方保留本季资料，下方直接列出符合条件的集。同一集的资料、正片和剧照放在一张集卡里，按资料条数和文件份数分别计数。点「集」只统计单集资料。只查剧照时，剧、季、集只表示归属，计数为 0。' +
+      '<div class="mBody about"><h3>关键词检索</h3><p>直接在顶部检索框输入关键词，点词条或按 Tab 添加。可连续选择，再点「搜索」或按回车。输入宽度、年份或集号也能加条件。点「清空重选」开始新检索。每次显示 10 个匹配词条，点「加载更多」继续看。已有条件时优先显示相关词条。点词条上的 × 只移除这一项。可选择多个素材类型、格式或清晰度。同一项符合其中一个即可，跨项要同时满足。选多部作品时一起查，其他条件需要同时满足。</p><p>例如先选张颂文，再加海报。没有直接命中时，另列关联剧目的海报供核对。这些海报只有手动勾选后才会加入清单。</p><h3>演员检索</h3><p>查找电影演员表、剧演员表、集演员表和单集客串名单里实际收录的人。只在单集名单中找到时，所属剧和季用于定位。剧演员表有记录时，剧资料单独计一条。未列出某集不代表演员没有出演。</p><p>查两位演员时，先按第一位演员查找，再用第二位筛选同剧作品。同剧不代表同集，集名单不能用于判断谁出现在图片中。</p><h3>统计与归属</h3><p>「全部」含命中的资料、图片和视频，同一文件去重。点剧名、季名或集名可以查看对应资料，关闭后仍在原处。点开季，上方保留本季资料，下方直接列出符合条件的集。同一集的资料、正片和剧照放在一张集卡里，按资料条数和文件份数分别计数。点「集」只统计单集资料。只查剧照时，剧、季、集只表示归属，计数为 0。' +
       btn('wide', '试试宽度 ≥ 1920 的剧照', 'textBtn') +
       '</p><p>' +
       btn('multi', 'B0102', 'textBtn') +
       ' 同时用作背景图与剧照，只算一份原图，导出保留两项用途。</p><h3>样本来源</h3><p>公开演示含 ' +
       works.length +
-      ' 部剧。整剧规模来自 TMDB，库内数量只统计已收录的季和集。IMDb 仅显示已核对的编号和条目信息。演员名单来自样本内的 TMDB 数据。图片采用 TMDB 的海报、背景图、剧照和人物照等缩略图。缺少单集剧照时，标有「整剧封面」的图片仅供辨认剧目，不计入该集素材。视频是 5 秒演示片。库存只代表当前样本。</p><h3>正片版本</h3><p>《狂飙》第 1 集可切换 4K 和 1080p。《绝命毒师》第 1 季第 1 集可切换 4K 普通版和杜比视界。切换预览不改变勾选。批量选择时，统一指定版本会把同一种规格应用到范围内的集，缺失时不自动补选其他版本。整剧完整性按常规季核对，特别篇单独核对。</p><h3>视频演示</h3><p>在「全部」中点正片或预告片即可预览。单独点「集」，同一集的资料和可播放视频在同一张卡片中。《绝命毒师》的 5 季 62 集、9 集特别篇和《看不见影子的少年》的 16 集均可预览正片与预告片。《狂飙》有正片、预告片、宣传片、花絮和短视频，《唐人街探案》只有正片，《隐秘的角落》只有预告片。视频规格来自入库样例。没有样例规格的演示片不参与指定规格的匹配。预览均为 5 秒原创示例，导出时会写入示例 TOS 地址。地址仅用于展示文件路径，无法下载视频。</p>' +
+      ' 部作品。新入库作品提供在线预览，点击后加载来源平台的播放器。在线播放不计入正片或其他文件库存，也不会随清单导出。整剧规模来自 TMDB，库内数量只统计已收录的季和集。IMDb 仅显示已核对的编号和条目信息。演员名单来自样本内的 TMDB 数据。图片采用 TMDB 的海报、背景图、剧照和人物照等缩略图。缺少单集剧照时，标有「整剧封面」的图片仅供辨认剧目，不计入该集素材。视频是 5 秒演示片。库存只代表当前样本。</p><h3>正片版本</h3><p>《狂飙》第 1 集可切换 4K 和 1080p。《绝命毒师》第 1 季第 1 集可切换 4K 普通版和杜比视界。切换预览不改变勾选。批量选择时，统一指定版本会把同一种规格应用到范围内的集，缺失时不自动补选其他版本。整剧完整性按常规季核对，特别篇单独核对。</p><h3>视频演示</h3><p>在「全部」中点正片或预告片即可预览。单独点「集」，同一集的资料和可播放视频在同一张卡片中。《绝命毒师》的 5 季 62 集、9 集特别篇和《看不见影子的少年》的 16 集均可预览正片与预告片。《狂飙》有正片、预告片、宣传片、花絮和短视频，《唐人街探案》只有正片，《隐秘的角落》只有预告片。视频规格来自入库样例。没有样例规格的演示片不参与指定规格的匹配。预览均为 5 秒原创示例，导出时会写入示例 TOS 地址。地址仅用于展示文件路径，无法下载视频。</p>' +
       exportHelp +
       '<p lang="en">This product uses the TMDB API but is not endorsed or certified by TMDB.</p></div>',
   );

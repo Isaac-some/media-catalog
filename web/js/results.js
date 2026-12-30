@@ -10,7 +10,7 @@ function relatedGallery() {
     kind +
     '属于名单关联的 ' +
     units +
-    ' 部剧，无法据此确认' +
+    ' 部作品，无法据此确认' +
     who +
     '出镜。需要哪张，请单独勾选后点「导出已选」。';
   return (
@@ -79,7 +79,7 @@ function grouped(matched, n) {
   if (!n)
     return (
       groupHead(
-        '关联剧集',
+        '关联作品',
         actorMode() && rosterList.length === matched.length ? '' : matched.length + ' 部',
       ) +
       '<div class="shows">' +
@@ -91,8 +91,8 @@ function grouped(matched, n) {
     direct = shownHits.filter((x) => !x.isNode && activeUses(x).some((u) => u.node === n));
   if (!st.direct && matched.length) s += childGroups(n, matched);
   if (direct.length && n.lv < 2)
-    s += groupHead(n.lv === 0 ? '整剧直属' : '本季直属', direct.length + ' 份素材');
-  for (let k of displayKinds.slice(4)) {
+    s += groupHead(isMovie(n) ? '电影素材' : n.lv === 0 ? '整剧直属' : '本季直属', direct.length + ' 份素材');
+  for (let k of displayKinds.filter(k => k !== '全部' && !groups.includes(k))) {
     let a = direct.filter((x) => activeUses(x).some((u) => u.kind === k && u.node === n));
     if (!a.length) continue;
     const portrait = n.lv !== 2 && ['海报', '人物照'].includes(k),
@@ -130,7 +130,7 @@ function card(x, k = '', n = null) {
   const title = r
     ? label(x)
     : x.person || (u.kind === '正片' && x.quality ? x.quality : u.kind + ' · ' + x.id);
-  const subtitle = r ? (x.lv ? full(x.parent) : '整剧资料') : full(u.node);
+  const subtitle = r ? (x.lv ? full(x.parent) : isMovie(x) ? '电影资料' : '整剧资料') : full(u.node);
   const video = isVideo(x),
     image = x.isNode ? artTile(x) : media(poster(x)) || '<span class="noStill">暂无缩略图</span>';
   let badge = video ? '视频' : r ? x.kind + '资料' : x.uses.length > 1 ? x.uses.length + ' 条归属' : '';
@@ -199,7 +199,8 @@ function save() {
 function go(n, direct = false, free = false) {
   save();
   if (free || st.query.startsWith('node=') || st.query.startsWith('file=')) Object.assign(st, clean());
-  if (n && groups.includes(st.type)) {
+  if (n && (groups.includes(st.type) || st.autoLevel)) {
+    if (st.autoLevel) st.types = [];
     st.type = '全部';
     st.autoLevel = false;
     st.raw = null;
@@ -231,7 +232,7 @@ function zoom(x, move = false) {
     v = isVideo(x);
   let facts = [
     ['原件编号', x.id],
-    ['尺寸', spec(x) + (x.w ? ' px' : '')],
+    [x.thumbnailOnly ? '缩略图尺寸' : '尺寸', spec(x) + (x.w ? ' px' : '')],
     ['格式', x.fmt.toUpperCase()],
     ['画质', x.quality],
     ['原文件大小', x.bytes ? fsz(x.bytes) : ''],

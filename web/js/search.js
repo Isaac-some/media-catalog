@@ -31,7 +31,7 @@ function chipRow() {
     )
     .join('');
   basket.scrollTop = 0;
-  input.placeholder = draft.length ? '继续添加条件' : '输入演员、剧名、素材类型…';
+  input.placeholder = draft.length ? '继续添加条件' : '输入演员、片名、素材类型…';
   requestState();
 }
 function requestState() {
@@ -53,8 +53,8 @@ function rankWords(key, existing, scope, restricted) {
   const priority = [
     'quality',
     'edition',
-    'person',
     'show',
+    'person',
     'role',
     'episodeTitle',
     'type',
@@ -78,6 +78,7 @@ function rankWords(key, existing, scope, restricted) {
   return out
     .map((t) => ({
       t,
+      priority: priority.indexOf(t.key) < 0 ? priority.length : priority.indexOf(t.key),
       n: restricted ? [...(t.refs || [])].filter((id) => scope.has(id)).length : t.refs?.size || 0,
       exact: t.forms.includes(key),
       prefix: t.forms.some((f) => f.startsWith(key)),
@@ -86,27 +87,28 @@ function rankWords(key, existing, scope, restricted) {
       (a, b) =>
         b.exact - a.exact ||
         Number(!!b.n) - Number(!!a.n) ||
-        (priority.indexOf(a.t.key) < 0 ? 40 : priority.indexOf(a.t.key)) -
-          (priority.indexOf(b.t.key) < 0 ? 40 : priority.indexOf(b.t.key)) ||
+        a.priority - b.priority ||
         b.n - a.n ||
         b.prefix - a.prefix ||
-        a.t.text.localeCompare(b.t.text, 'zh-CN'),
+        compareTerms(a.t.text, b.t.text),
     );
 }
 function chooseFor(base, t) {
   let extra = [t];
-  if (t.key === 'episodeTitle') {
+  if (t.key === 'show' && nodes[t.identity]) {
+    extra = [showTerm(nodes[t.identity])];
+  } else if (t.key === 'episodeTitle') {
     const e = t.node;
     base = base.filter((v) => !['show', 'episode', 'season'].includes(v.key));
     extra = [
-      { key: 'show', text: e.show.name },
+      showTerm(e.show),
       { key: 'season', text: seasonText(e.parent.num) },
       { key: 'episode', text: '第' + e.num + '集' },
     ];
   } else if (t.key === 'role' && t.show) {
     base = base.filter((v) => !['show', 'role'].includes(v.key));
     extra = [
-      { key: 'show', text: t.show },
+      nodes[t.showKey] ? showTerm(nodes[t.showKey]) : { key: 'show', text: t.show },
       { key: 'role', text: t.text },
     ];
   }
@@ -185,7 +187,7 @@ function suggest(more = false) {
       '<div class="vfLookup"><b>输入查找</b>' +
       [
         ['person', '演员'],
-        ['show', '剧名'],
+        ['show', '片名'],
         ['role', '角色'],
         ['episodeTitle', '集名'],
         ['director', '导演'],
@@ -195,6 +197,7 @@ function suggest(more = false) {
         .map(([k, v]) => btn('draftLookup:' + k, ic('Search', 13) + v, 'termChoice'))
         .join('') +
       '</div>' +
+      row('作品类型', fxIndex().filter((it) => it.field === 'medium' && !seen.has(termId(it)))) +
       row('素材类型', items('type')) +
       row('正片规格', [...items('quality'), ...items('edition')]) +
       row('文件格式', items('fmt')) +
@@ -215,7 +218,7 @@ function suggest(more = false) {
     if (
       typed &&
       (!arr[0]?.exact || ts.length > 1) &&
-      !arr.some((o) => o.exact && o.t.key === 'episodeTitle')
+      !arr.some((o) => o.exact && ['episodeTitle', 'show'].includes(o.t.key))
     ) {
       const combination = { key: 'query', text: word, terms: ts };
       arr.unshift({ t: combination, n: 0, exact: true });
@@ -233,7 +236,6 @@ function suggest(more = false) {
             .join('、');
       if (prior) detail = '替换「' + prior.text + '」';
       if (t.key === 'query') detail = ts.map((v) => v.text).join(' · ');
-      if (!localCatalog && vids.includes(t.text)) detail = '5 秒低清演示';
       const label = t.key === 'query' ? (ts.length > 1 ? '组合' : termKinds[ts[0].key]) : termKinds[t.key];
       body += item(
         t,
@@ -331,7 +333,7 @@ function submitBar() {
     return searchTerms(addedTerms(choice));
   if (!draft.length) {
     const p = actorQuery(q);
-    return p && !p.error && !p.simple
+    return p && !p.error
       ? search(q, 'parsed:' + encodeURIComponent(JSON.stringify(p)))
       : search(q);
   }
@@ -514,7 +516,7 @@ function search(q, action, sort = '默认顺序') {
   } else if (q) {
     st.q = q;
     st.query = 'none';
-    st.parseError = actorQuery(q)?.error || '未找到匹配的剧名、演员或编号。';
+    st.parseError = actorQuery(q)?.error || '未找到匹配的片名、演员或编号。';
   }
   st.sort = sort;
   if (screening()) st.mode = 'B';

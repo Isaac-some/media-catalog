@@ -75,7 +75,7 @@ function expCSV(d, matrix = false) {
   function add(n, u = {}) {
     const [w, s, e] = family(n);
     const line = [
-      u.id ? '文件' : e ? '单集资料' : s ? '季资料' : '整剧资料',
+      u.id ? '文件' : e ? '单集资料' : s ? '季资料' : isMovie(w) ? '电影资料' : '整剧资料',
       u.id,
       u.kind,
       w.name,
@@ -119,19 +119,20 @@ function expJSON(d) {
     const a = family(n);
     info[expNodeId(n)] = {
       ...(!localCatalog && levelData[key]),
-      资源类型: ['整剧', '季', '集'][a.length - 1],
+      资源类型: isMovie(n) ? '电影' : ['整剧', '季', '集'][a.length - 1],
       名称: n.name || label(n),
       父级资源编号: expNodeId(n.parent),
       季号: a[1]?.num,
       集号: a[2]?.num,
-      首播日期: n.date || undefined,
+      [isMovie(n) ? '上映日期' : '首播日期']: n.date || undefined,
+      所属合集: n.collection?.name,
       时长分钟: n.min || undefined,
       简介: n.desc || undefined,
       题材: n.genres?.length ? n.genres : undefined,
       原名: n.alt || undefined,
       TMDB编号: n.tmdb,
       IMDb编号: n.imdb || undefined,
-      剧演员表: n.lv === 0 ? expCast(n.actors) : undefined,
+      [isMovie(n) ? '电影演员表' : '剧演员表']: n.lv === 0 ? expCast(n.actors) : undefined,
       集演员表: n.lv === 2 ? expCast(n.actors) : undefined,
       单集客串名单: n.lv === 2 ? expCast(n.guests) : undefined,
     };

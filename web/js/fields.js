@@ -1,5 +1,10 @@
 'use strict';
+const movieFields = {
+  '电影时长（分钟）': ([w]) => isMovie(w) ? w.min : undefined,
+  所属合集: ([w]) => w.collection?.name,
+};
 const fldExtra = {
+  ...movieFields,
   剧简介: ([w]) => w.desc,
   季简介: ([w, s]) => s?.desc,
   单集简介: ([w, s, e]) => e?.desc,
@@ -11,7 +16,7 @@ const fldExtra = {
   'IMDb 编号': (a) => a.at(-1).imdb,
 };
 const fldGroups = [
-  ['剧集与归属', ['剧名', '季号', '集号', '集名', '完整归属', '记录类型']],
+  ['作品与归属', ['剧名', '季号', '集号', '集名', '完整归属', '记录类型']],
   [
     '文件与规格',
     [
@@ -33,7 +38,7 @@ const fldGroups = [
 ];
 // 原名与采集字段表、入库文件明细对应。组合列展示构成，不为它们另起源字段名。
 const fldNames = {
-  剧名: { 剧: 'name' },
+  剧名: { 剧: 'name', 电影: 'title' },
   季号: { 季: 'Season_season_number', 集: 'Episode_season_number', 文件明细: 'season_num' },
   集号: { 集: 'Episode_episode_number', 文件明细: 'episode_num' },
   集名: { 集: 'Episode_name' },
@@ -49,7 +54,7 @@ const fldNames = {
   特殊格式: { 文件明细: 'extra_json.special_format' },
   '原件大小（字节）': { 图片: 'image_size', 视频: 'video_file_size', 文件明细: 'filesize' },
   来源: { 原型标注: 'source' },
-  剧演员表: { 剧: 'credits.cast' },
+  剧演员表: { 电影: 'credits.cast', 剧: 'credits.cast' },
   集演员表: { 集: 'Episode_cast' },
   单集客串名单: { 集: 'Episode_guest_stars' },
   人物: { 人物关系: 'person' },
@@ -60,10 +65,12 @@ const fldNames = {
   剧简介: { 剧: 'overview' },
   季简介: { 季: 'Season_overview' },
   单集简介: { 集: 'Episode_overview' },
-  首播日期: { 剧: 'first_air_date', 季: 'Season_air_date', 集: 'Episode_air_date' },
+  首播日期: { 电影: 'release_date', 剧: 'first_air_date', 季: 'Season_air_date', 集: 'Episode_air_date' },
   '单集时长（分钟）': { 集: 'Episode_runtime' },
   题材: { 剧: 'genres[].name' },
-  原名: { 剧: 'original_name' },
+  原名: { 剧: 'original_name', 电影: 'original_title' },
+  '电影时长（分钟）': { 电影: 'runtime' },
+  所属合集: { 电影: 'belongs_to_collection.name' },
   'TMDB 编号': { 剧: 'tmdbid', 季: 'Season_id', 集: 'Episode_id' },
   'IMDb 编号': { 字段表: 'imdbid', IMDb: 'tconst' },
 };
@@ -82,7 +89,7 @@ function fldHints() {
     const name = input.dataset.fld;
     tip.innerHTML =
       '<b>' +
-      name +
+      fieldLabel(expOpen, name) +
       '</b>' +
       Object.entries(fldNames[name])
         .map(([from, key]) => '<div><span>' + from + '</span><code>' + key + '</code></div>')
@@ -118,11 +125,16 @@ function fldHints() {
 let fldSaved = new Set(),
   fldDraft,
   fldListPosition = 0;
+function fieldLabel(d, name) {
+  if (!Array.from(d.nodes.values()).some(isMovie)) return name;
+  return ({剧名:'作品名', 剧演员表:'作品演员表', 首播日期:'首播或上映日期'})[name] || name;
+}
 function fldOptions(d) {
+  const movies = Array.from(d.nodes.values()).some(isMovie);
   const address = d.uses.some(expAddress);
   return fldGroups.map(([group, names]) => [
     group,
-    names.filter((k) => (address || k !== 'TOS 地址') && (k !== '特殊格式' || d.uses.some((u) => u.edition))),
+    names.filter((k) => (movies || !(k in movieFields)) && (address || k !== 'TOS 地址') && (k !== '特殊格式' || d.uses.some((u) => u.edition))),
   ]);
 }
 function fldChosen(d, settings = fldSaved) {
@@ -158,9 +170,9 @@ function fldRefresh() {
   $('#fldCount').textContent = '已选 ' + picked.size + ' / ' + groups.flatMap((g) => g[1]).length + ' 列';
   $('#fldSave').disabled = !picked.size;
   $('#fldPreview').textContent = picked.size
-    ? [...picked].slice(0, 5).join('、') + (picked.size > 5 ? ' 等 ' + picked.size + ' 列' : '')
+    ? [...picked].slice(0, 5).map(k => fieldLabel(expOpen, k)).join('、') + (picked.size > 5 ? ' 等 ' + picked.size + ' 列' : '')
     : '请至少勾选一个字段';
-  $('#fldPreview').title = [...picked].join('、');
+  $('#fldPreview').title = [...picked].map(k => fieldLabel(expOpen, k)).join('、');
 }
 function fldOpen() {
   fldListPosition = $('.selDrawer .mBody')?.scrollTop || 0;
@@ -173,7 +185,7 @@ function fldOpen() {
         '">' +
         group +
         '</label><div class="fldGrid">' +
-        list.map((k) => '<label><input type="checkbox" data-fld="' + k + '">' + k + '</label>').join('') +
+        list.map((k) => '<label><input type="checkbox" data-fld="' + k + '">' + fieldLabel(expOpen,k) + '</label>').join('') +
         '</div></section>',
     )
     .join('');
@@ -242,7 +254,7 @@ function fieldDownload(d, csv) {
       .filter((k) => !(k in fldExtra))
       .map((label) => ({ label, i: head.indexOf(label) }));
     const extra = Object.keys(fldExtra).filter((k) => keys.has(k));
-    const labels = [...columns.map((c) => c.label), ...extra];
+    const labels = [...columns.map((c) => fieldLabel(d,c.label)), ...extra];
     const lines = rows.map((r, i) => {
       const path = family(i < d.uses.length ? d.uses[i].node : d.docs[i - d.uses.length]);
       return [...columns.map((c) => r[c.i]), ...extra.map((k) => fldExtra[k](path))];
@@ -267,13 +279,16 @@ function fieldDownload(d, csv) {
       季号: '季号',
       集号: '集号',
       首播日期: '首播日期',
-      时长分钟: '单集时长（分钟）',
+      上映日期: '首播日期',
+      时长分钟: isMovie(n) ? '电影时长（分钟）' : '单集时长（分钟）',
+      所属合集: '所属合集',
       简介: ['剧简介', '季简介', '单集简介'][n.lv],
       题材: '题材',
       原名: '原名',
       TMDB编号: 'TMDB 编号',
       IMDb编号: 'IMDb 编号',
       剧演员表: '剧演员表',
+      电影演员表: '剧演员表',
       集演员表: '集演员表',
       单集客串名单: '单集客串名单',
     });

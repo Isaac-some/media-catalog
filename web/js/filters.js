@@ -5,7 +5,7 @@ function vfTerms(s) {
   for (const [key, values] of [
     ['quality', s.qualities],
     ['edition', s.editions],
-    ['type', s.types],
+    ['type', s.autoLevel ? [] : s.types],
     ['fmt', s.formats],
   ])
     for (const v of values) ts.push({ key, text: key === 'fmt' ? v.toUpperCase() : v });
@@ -15,8 +15,12 @@ function vfTerms(s) {
 }
 function vfPlan(terms) {
   const core = terms.filter((t) => !vfKeys.includes(t.key) && !t.key.startsWith('fx_'));
-  const q = termText(core),
-    p = core.length ? actorQuery(q) : { ...clean(), ids: null };
+  // 候选已携带作品标识，不能再用片名反查，否则同名剧、电影会串在一起。
+  const isWork = (t) => t.key === 'show' && nodes[t.identity]?.lv === 0;
+  const titles = core.filter(isWork).map((t) => nodes[t.identity]),
+    people = core.filter((t) => t.key === 'person').map((t) => t.text),
+    q = termText(core.filter((t) => !isWork(t) && t.key !== 'person')),
+    p = core.length ? actorQuery(q, titles, people) : { ...clean(), ids: null };
   if (!p || p.error) return p;
   const list = (k) => uniq(terms.filter((t) => t.key === k).map((t) => t.text));
   const types = list('type'),
@@ -26,10 +30,10 @@ function vfPlan(terms) {
   p.fx = fxFromTerms(terms);
   p.complete = !!list('complete').length;
   p.sameEpisode = !!list('sameEpisode').length && p.actorNames.length > 1;
-  p.types = types.length > 1 ? types : [];
   p.formats = fmts.length > 1 ? fmts : [];
   p.fmt = fmts.length === 1 ? fmts[0] : '';
   if (types.length || fmts.length || verActive(p) || p.fx.runtime || p.fx.director || p.fx.writer) {
+    p.types = types.length > 1 ? types : [];
     p.type = types.length === 1 ? types[0] : '全部';
     p.autoLevel = false;
   }
@@ -85,7 +89,7 @@ function vfPicker() {
     '>' +
     txt +
     '</label>';
-  const type = s.types.length ? s.types : s.autoLevel ? [] : [s.type];
+  const type = s.autoLevel ? [] : s.types.length ? s.types : [s.type];
   const formats = uniq([...DATA.files, ...clips].map((x) => x.fmt?.toUpperCase()).filter(Boolean));
   const sizes =
     '<div class="vfDims">' +

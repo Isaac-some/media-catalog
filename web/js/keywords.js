@@ -4,7 +4,7 @@ const termKinds = {
   edition: '特殊格式',
   sameEpisode: '演员范围',
   complete: '覆盖范围',
-  show: '剧名',
+  show: '片名',
   person: '演员',
   genre: '题材',
   role: '角色',
@@ -12,7 +12,7 @@ const termKinds = {
   type: '类型',
   season: '季号',
   episode: '集号',
-  year: '首播年',
+  year: '年份',
   fmt: '格式',
   width: '宽度',
   height: '高度',
@@ -21,8 +21,18 @@ const termKinds = {
   invalid: '未识别',
 };
 const seasonText = (num) => (num === 0 ? '特别篇' : '第' + num + '季');
+const compareTerms = new Intl.Collator('zh-CN').compare;
 const describe = (t) => termKinds[t.key] + ' · ' + t.text;
-const termId = (t) => t.key + '|' + t.text;
+const termId = (t) => t.key + '|' + (t.key === 'show' ? t.identity ?? t.text : t.text);
+function showTerm(w) {
+  const name = w.name,
+    year = w.date?.slice(0, 4),
+    category = isMovie(w) ? '电影' : '电视剧',
+    same = showNames.get(qnorm(name)) || [];
+  const label = same.length < 2 ? name : name + '（' + [year, category].filter(Boolean).join(' · ') + '）';
+  const clash = same.some((other) => other !== w && other.kind === w.kind && other.date?.slice(0, 4) === year);
+  return { key: 'show', text: clash ? label + ' ' + w.key : label, identity: w.key };
+}
 const uniqueTerms = (ts) => Array.from(new Map(ts.map((t) => [termId(t), t])).values());
 function termsFor(s) {
   if (s.parseError) return [{ key: 'invalid', text: s.raw || s.q }];
@@ -34,11 +44,12 @@ function termsFor(s) {
   for (const v of s.actorNames) add('person', v);
   if (s.zGroup === 'guest') add('guest', '客串');
   for (const v of s.subjects || []) {
-    if (works.some((w) => w.name === v)) {
-      if (!n) add('show', v);
+    const w = nodes[v]?.lv === 0 ? nodes[v] : works.find((item) => item.name === v);
+    if (w) {
+      if (!n) a.push(showTerm(w));
     } else add(lookupGenres.some(([, g]) => g === v) ? 'genre' : 'role', v);
   }
-  if (n) add('show', n.show.name);
+  if (n) a.push(showTerm(n.show));
   const sn = n?.lv === 2 ? n.parent.num : n?.lv === 1 ? n.num : s.seasonNo;
   const en = n?.lv === 2 ? n.num : s.episodeNo;
   if (sn != null && !(n && n.key === s.omitSeasonAt)) add('season', seasonText(sn));
@@ -56,7 +67,7 @@ function termsFor(s) {
 const termText = (ts) =>
   ts.map((t) => {
     if (t.key === 'role') return '角色' + t.text;
-    if (localCatalog && t.key === 'file') return '原件编号' + t.text;
+    if (t.key === 'file') return '原件编号' + t.text;
     return t.text;
   }).join(' ');
 function queryText() {
@@ -117,7 +128,7 @@ function makeKeywordIndex() {
   function list(key, values) {
     for (const t of values) add(key, t);
   }
-  list('type', kinds.slice(4));
+  list('type', assetKinds);
   add('type', '正片').alias = ['正篇'];
   add('type', '预告片').alias = ['预告'];
   list(
@@ -148,8 +159,9 @@ function makeKeywordIndex() {
     );
   for (const w of works) {
     add('show', w.name, w.key, w, {
-      detail: w.date ? w.date.slice(0, 4) + ' 年首播' : '',
-      alias: [w.alt, w.tmdb, w.imdb],
+      detail: [isMovie(w) ? '电影' : '电视剧', w.date?.slice(0, 4), w.alt !== w.name && w.alt]
+        .filter(Boolean).join(' · '),
+      alias: [...showAliases(w), w.key, w.tmdb, w.imdb, w.tmdb && 'TMDB ' + w.tmdb, w.imdb && 'IMDb ' + w.imdb],
     });
     for (const n of w.deep) {
       if (!n.isNode) continue;
@@ -160,15 +172,20 @@ function makeKeywordIndex() {
           add('episodeTitle', n.name, n.key, w, {
             node: n,
             detail: w.name + ' · ' + seasonText(n.parent.num) + ' 第' + n.num + '集',
-            alias: [n.tmdb, n.imdb, imdbOf(n).标题],
+            alias: [n.key, n.tmdb, n.imdb, imdbOf(n).标题],
           });
       }
       for (const a of castOf(n)) {
         const person = namesById.get(actorId(a)) || a.name;
-        add('person', person, actorId(a), w, { alias: [a.en, actorId(a)] });
+        const actor = add('person', person, actorId(a), w, { alias: [actorId(a)] });
+        if (!actor) continue;
+        for (const alias of [a.name, a.en]) {
+          if (alias && !actor.alias.includes(alias)) actor.alias.push(alias);
+        }
         if (a.role?.trim() && qnorm(a.role).length) {
           const role = add('role', a.role.trim(), [w.key, qnorm(a.role)].join('|'), w, {
             show: w.name,
+            showKey: w.key,
             people: new Set(),
           });
           role.people.add(actorId(a));
@@ -193,10 +210,9 @@ function makeKeywordIndex() {
     match(k) {
       const sets = Array.from(new Set(k), (ch) => postings.get(ch));
       if (!sets.length || sets.some((v) => !v)) return [];
+      if (k.length === 1) return [...sets[0]];
       sets.sort((a, b) => a.size - b.size);
-      return [...sets[0]].filter(
-        (r) => sets.every((set) => set.has(r)) && r.forms.some((form) => form.includes(k)),
-      );
+      return [...sets[0]].filter((r) => r.forms.some((form) => form.includes(k)));
     },
   };
 }
@@ -269,7 +285,7 @@ function addTerm(pre = null, only = '') {
         : '') +
       '<label class="termField">' +
       ic('Search', 18) +
-      '<input id="termInput" aria-label="搜索条件" autocomplete="off" placeholder="输入演员、剧名、角色、集名或编号"></label><div id="termOptions" aria-live="polite"></div></div>',
+      '<input id="termInput" aria-label="搜索条件" autocomplete="off" placeholder="输入演员、片名、角色、集名或编号"></label><div id="termOptions" aria-live="polite"></div></div>',
   );
   const input = $('#termInput'),
     options = $('#termOptions');
@@ -295,7 +311,7 @@ function addTerm(pre = null, only = '') {
         .slice(0, 5);
 
     const example = actorMode()
-      ? '输入姓名可查同剧演员，输入剧名可查关联作品。'
+      ? '输入姓名可查合作演员，输入片名可查关联作品。'
       : '输入名称查找库内词条，或直接选择下方条件。';
     return (
       '<div class="termHint">' +
@@ -459,7 +475,7 @@ function addTerm(pre = null, only = '') {
           priority(a.t) - priority(b.t) ||
           b.n - a.n ||
           Number(b.prefix) - Number(a.prefix) ||
-          a.t.text.localeCompare(b.t.text, 'zh-CN'),
+          compareTerms(a.t.text, b.t.text),
       )
       .map((o) => o.t);
     if (!only && /^(?:宽|高[度≥≤=<>0-9]|第|[\d０-９])/.test(word)) {
@@ -518,25 +534,7 @@ function chooseTerm(i) {
     stayInBar();
     return;
   }
-  let current = termsFor(st),
-    extra = [t];
-  if (t.key === 'episodeTitle') {
-    const e = t.node;
-    current = current.filter((v) => !['show', 'episode', 'season'].includes(v.key));
-    extra = [
-      { key: 'show', text: e.show.name },
-      { key: 'season', text: seasonText(e.parent.num) },
-      { key: 'episode', text: '第' + e.num + '集' },
-    ];
-  }
-  if (t.key === 'role') {
-    current = current.filter((v) => !['show', 'role'].includes(v.key));
-    extra = [
-      { key: 'show', text: t.show },
-      { key: 'role', text: t.text },
-    ];
-  }
-  const next = mergeTerms(current, extra);
+  const next = chooseFor(termsFor(st), t);
   closePanel();
   searchTerms(next);
 }

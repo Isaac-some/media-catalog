@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, symlinkSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './index.mjs';
@@ -51,6 +51,31 @@ test('项目样例 · 词条、同一原件和完整性',async t=>{
     for(const path of ['/api/suggest?field=other&q=1','/api/suggest?q=a&limit=-1','/api/suggest?q=x&offset=bad','/api/features']){
       assert.equal((await request(path)).status,400);
     }
+  });
+  await t.test('新增作品可按中文名、原名、别名或编号命中，重名电影和剧集分开',async()=>{
+    const {nodes}=JSON.parse(readFileSync(new URL('../web/data/catalog.json',import.meta.url),'utf8'));
+    const titles=nodes.filter(n=>n.batch==='crime' && n.key.split('_').length===2);
+    assert.equal(titles.filter(n=>n.mediaType==='tv').length,50);
+    assert.equal(titles.filter(n=>n.mediaType==='movie').length,50);
+    for(const n of titles) {
+      const names=new Set([n.name,n.alt,n.key,...(n.aliases||[])]);
+      for(const q of names) {
+        const response=await suggest({q,field:'show'});
+        const hit=response.items.find(i=>i.identity===n.key);
+        assert(hit,q+' 应匹配 '+n.key);
+        assert.equal(hit.mediaType,n.mediaType);
+        assert.deepEqual(hit.refs,[n.key]);
+      }
+    }
+    const named=async q=>(await suggest({q,field:'show'})).items.filter(i=>i.text==='唐人街探案');
+    const tang=await named('唐人街探案');
+    assert.equal(tang.length,2);
+    assert(tang.some(i=>i.identity==='movie_373200' && i.detail.includes('2015')));
+    assert(tang.some(i=>i.identity==='tv_97317' && i.detail.includes('2020')));
+    assert.equal((await named('TMDB 373200'))[0].identity,'movie_373200');
+    assert.equal((await named('IMDb tt5290882'))[0].identity,'movie_373200');
+    const versions=(await suggest({q:'Shameless',field:'show'})).items;
+    assert.deepEqual(versions.map(i=>i.identity).sort(),['tv_1906','tv_34307']);
   });
   await t.test('原件同时满足格式与清晰度，覆盖全页，缺版不降级',async()=>{
     const work='tv_210757';

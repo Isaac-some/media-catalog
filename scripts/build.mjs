@@ -32,6 +32,34 @@ for(const n of catalog.nodes){
  if(n.still)assert(stills.has(n.key+'/'+n.still),'Unrelated still on '+n.key);
  for(const id of [n.still,n.poster,n.back].filter(Boolean))assert(media.images[id],'Missing artwork '+id);
 }
+// Platform references are validated separately from selectable inventory.
+// The source's embed permission may be narrowed by the player at runtime.
+const batch = catalog.nodes.filter(n => n.batch === 'crime');
+const references = new Set(), collections = new Set();
+const videoKinds = new Set(['Trailer','Teaser','Clip','Featurette','Behind the Scenes','Bloopers','Opening Credits']);
+assert.equal(batch.length,100);
+assert.equal(batch.filter(w => w.mediaType === 'tv').length,50);
+for (const n of batch) {
+  assert(/^(movie|tv)_\d+$/.test(n.key) && n.key === n.mediaType + '_' + n.tmdb);
+  assert(n.name && n.alt && n.poster && n.onlineVideos.length);
+  if (n.collection) {
+    assert(n.mediaType === 'movie' && n.collection.id && n.collection.name);
+    collections.add(n.collection.id);
+    for (const id of [n.collection.poster, n.collection.back].filter(Boolean)) assert(media.images[id]);
+  }
+  for (const v of n.onlineVideos) {
+    assert.deepEqual(Object.keys(v).sort(),['embed','key','name','site','type']);
+    assert(typeof v.embed === 'boolean' && v.name && videoKinds.has(v.type));
+    assert((v.site === 'YouTube' && /^[\w-]{11}$/.test(v.key)) || (v.site === 'Vimeo' && /^\d{1,15}$/.test(v.key)));
+    const ref = v.site + ':' + v.key;
+    assert(!references.has(ref), 'Duplicate video reference ' + ref);
+    references.add(ref);
+  }
+}
+assert.equal(references.size,352);
+assert.equal(collections.size,17);
+assert.equal(batch.flatMap(n => n.onlineVideos).filter(v => v.embed).length,351);
+assert(catalog.files.every(f => !f.onlineVideos && !f.video_key && !f.embed && !f.tos));
 const streamIds=new Set();
 for(const clip of clips){
  const stream=clip.previewId||clip.id;
@@ -82,7 +110,7 @@ add('js/'+base+'.js',bundle);
 add('js/boot-'+hash+'.js',bootstrap.replace(list[0],"const modules=['"+base+"'];").replace("name + '.json'","name + '.json?v="+hash+"'"));
 add('css/'+base+'.css',text('css/app.css'));
 add('index.html',text('index.html').replace('js/bootstrap.js','js/boot-'+hash+'.js').replace('css/app.css','css/'+base+'.css'));
-add('version.json',JSON.stringify({id:hash,revision:process.env.GITHUB_SHA||'local',works:catalog.nodes.filter(n=>n.key.split('_').length===2).length,previews:streamIds.size}));
+add('version.json',JSON.stringify({id:hash,revision:process.env.GITHUB_SHA||'local',works:catalog.nodes.filter(n=>n.key.split('_').length===2).length,previews:streamIds.size,batchWorks:batch.length,onlineVideos:references.size}));
 rmSync('dist',{recursive:true,force:true});
 for(const [path,bytes]of files){
  const file='dist/'+path;

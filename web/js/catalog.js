@@ -9,6 +9,7 @@ const kinds = [
   '剧',
   '季',
   '集',
+  '电影',
   '剧照',
   '海报',
   '预告片',
@@ -27,7 +28,8 @@ const nodes = {},
   records = {},
   all = [],
   works = [],
-  groups = ['剧', '季', '集'];
+  groups = ['剧', '季', '集', '电影'];
+const isMovie = n => n?.mediaType === 'movie';
 const nf = (n) => n.toLocaleString('zh-CN'),
   norm = (s) =>
     String(s ?? '')
@@ -59,7 +61,7 @@ for (let n of DATA.nodes) {
     lv,
     parent,
     show: parent ? parent.show : n,
-    kind: groups[lv],
+    kind: isMovie(n) ? '电影' : groups[lv],
     children: [],
     direct: [],
     deep: [n],
@@ -121,6 +123,7 @@ const clean = () => ({
   episodeNo: null,
   subjects: [],
   query: '',
+  shelf: '',
   baseQuery: null,
   zGroup: '',
   zCo: '',
@@ -165,7 +168,7 @@ const titles = (n) =>
     full(n),
     label(n),
     ...(n.lv === 0
-      ? [n.alt, n.imdb, imdbOf(n).标题]
+      ? [n.alt, n.imdb, imdbOf(n).标题, ...(n.aliases || [])]
       : n.lv === 2
         ? [
             n.imdb,
@@ -234,7 +237,9 @@ function valid(x, n, t = '全部', s = st) {
 const activeUses = (x, s = st) =>
   x.uses.filter((u) => within(s.node, u, s) && eligible(x, u, s) && (s.tab === '全部' || u.kind === s.tab));
 const scopeMatches = (n, s = st) => (n ? n.deep : all).filter((x) => valid(x, n, '全部', s));
-const hitIn = (n, a = shownHits) => a.filter((x) => valid(x, n, st.tab));
+let hitOrder = new Map();
+const hitIn = (n) => n.deep.filter(x => hitOrder.has(x) && valid(x, n, st.tab))
+  .sort((a,b) => hitOrder.get(a) - hitOrder.get(b));
 const kindFor = (s) => (s.tab === '全部' ? s.type : s.tab);
 function asView(plan, raw) {
   const {
@@ -296,7 +301,7 @@ function relatedFiles(s) {
     s.inventory ||
     s.sameEpisode ||
     verActive(s) ||
-    !kinds.slice(4).includes(type) ||
+    (!kinds.includes(type) || type === '全部' || groups.includes(type)) ||
     type === '人物照'
   )
     return [];
@@ -306,6 +311,7 @@ function relatedFiles(s) {
 function roster(s) {
   return works.filter(
     (w) =>
+      fxWorkMatch(w, s.fx) &&
       (!s.node || s.node.show === w) &&
       (!s.query || matchesWork(w, s)) &&
       (!s.year || w.date.startsWith(s.year)) &&
@@ -379,13 +385,14 @@ function getKinds(arr) {
   }
   return counts;
 }
-const currentTitle = () => (st.node ? label(st.node) : '全部剧集');
+const currentTitle = () => (st.node ? label(st.node) : st.shelf ? '新入库作品' : '全部作品');
 function buildCounts() {
   verMemo.clear();
   allMatched = scopeMatches(null);
   available = st.node ? scopeMatches(st.node) : allMatched;
   byKind = getKinds(available);
   shownHits = sorted(available.filter((x) => valid(x, st.node, st.tab)));
+  hitOrder = new Map(shownHits.map((x, i) => [x, i]));
   rosterList = actorMode()
     ? roster(st).filter(
         (w) =>

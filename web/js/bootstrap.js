@@ -14,6 +14,7 @@
     'ui',
     'catalog',
     'navigation',
+    'online',
     'details',
     'facets',
     'coverage',

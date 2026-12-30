@@ -1,5 +1,5 @@
 'use strict';
-const qnorm = (v) => norm(String(v ?? '').normalize('NFKC')).replace(/[、×+&；;|「」『』“”"'【】()]/g, '');
+const qnorm = (v) => norm(String(v ?? '').normalize('NFKC')).replace(/[、×+&；;|「」『』“”"'‘’【】():]/g, '');
 const lookupCast = fullCast
   .flatMap((a) => [a.name, a.en].filter(Boolean).map((n) => [qnorm(n), a.name]))
   .filter(([n]) => n.length >= (localCatalog ? 1 : 2))
@@ -17,10 +17,22 @@ const lookupRoles = uniq(
   .map(qnorm)
   .filter((t) => t.length >= 1)
   .sort((a, b) => b.length - a.length);
-const lookupShows = works
-  .flatMap((w) => [w.name, w.alt].filter(Boolean).map((v) => [qnorm(v), w]))
-  .filter(([name]) => name)
+// 同名电影、剧集和翻拍版共用一个检索词。已点选的候选在 vfPlan 中按作品编号传入。
+const showAliases = (w) => [w.name, w.alt, ...(w.aliases || []), imdbOf(w).标题].filter(Boolean);
+const showNames = new Map();
+for (const w of works) {
+  for (const name of uniq(showAliases(w).map(qnorm))) {
+    if (!name) continue;
+    if (!showNames.has(name)) showNames.set(name, []);
+    showNames.get(name).push(w);
+  }
+}
+const lookupShows = [...showNames.keys()].sort((a, b) => b.length - a.length);
+const lookupCollections = fxIndex()
+  .filter((item) => item.field === 'collection')
+  .flatMap((item) => item.forms.filter((name) => name && !showNames.has(name)).map((name) => [name, item]))
   .sort((a, b) => b[0].length - a[0].length);
+const assetKinds = kinds.filter((k) => k !== '全部' && !groups.includes(k));
 const catalogSpecs = localCatalog
   ? ['quality', 'edition', 'fmt']
       .flatMap((field) => {
@@ -53,19 +65,22 @@ const number = (z) => {
   }
   return n + v;
 };
-function actorQuery(q) {
+function actorQuery(q, selectedWorks = [], selectedPeople = []) {
   const fail = (error) => ({ error });
-  // 本地原件编号允许短横线和点，须在关键词归一化之前核对原始编号。
-  let fileId = '';
-  if (localCatalog) {
-    const idTerm = q.match(/(?:^|\s)(?:原件编号|素材编号|文件编号)(\S+)/);
-    const id = idTerm?.[1] || q.trim();
-    if (Object.hasOwn(records, id) && !records[id].isNode) fileId = records[id].id;
-    else if (idTerm) return fail('库内未找到这个原件编号。');
-    if (fileId) q = idTerm ? q.replace(idTerm[0], ' ') : '';
-  }
-  // 数字之间保留边界，避免把首播年和宽度拼成同一个编号。
-  let t = qnorm(q.normalize('NFKC').replace(/(\d)[\s,，、+]+(?=\d)/g, '$1~'));
+  // 原件编号允许短横线和点，须在关键词归一化之前核对原始编号。
+  const idTerm = q.match(/(?:^|\s)(?:原件编号|素材编号|文件编号)(\S+)/);
+  const rawId = idTerm?.[1] || q.trim();
+  const recordId = filenameMap.get(rawId.toLowerCase());
+  let fileId = recordId || '';
+  if (idTerm && !fileId) return fail('库内未找到这个原件编号。');
+  if (fileId) q = idTerm ? q.replace(idTerm[0], ' ') : '';
+  // 保留数字间和年份前的边界，避免把「唐人街探案 2015」识别成续集「唐人街探案2」。
+  let t = qnorm(q.normalize('NFKC')
+    .replace(/(\d)[\s,，、+]+(?=\d)/g, '$1~')
+    .replace(/(\S)[\s,，、+]+(?=(?:19|20)\d\d(?:年|\s|$))/g, (part, last, i, text) => {
+      const left = qnorm(text.slice(0, i + 1));
+      return lookupShows.some((name) => left.endsWith(name)) ? last + '~' : part;
+    }));
   const qualities = [],
     editions = [];
   let complete = false,
@@ -82,15 +97,13 @@ function actorQuery(q) {
     scope = null,
     g = '',
     level = '';
-  const stars = [],
-    given = [],
+  const stars = [...selectedPeople],
+    given = [...selectedWorks],
+    ambiguous = [],
+    media = [],
+    collections = [],
     genres = [],
-    roles = [],
-    titlesOnly = [];
-  const selectShow = (w) => {
-    given.push(w);
-    titlesOnly.push(w.name);
-  };
+    roles = [];
   const precedence = {
     '<=': '≤',
     '>=': '≥',
@@ -146,8 +159,26 @@ function actorQuery(q) {
       cut(t.startsWith('视频演示') ? '视频演示' : '视频');
       continue;
     }
-    if ((v = lookupShows.find(([n]) => t.startsWith(n)))) {
-      selectShow(v[1]);
+    // 合集名称往往含第一部的片名，完整合集词条应先匹配。
+    if ((v = lookupCollections.find(([name]) => t.startsWith(name)))) {
+      collections.push(v[1]);
+      cut(v[0]);
+      continue;
+    }
+    // 例如「24」是作品原名，但「24集」「2400」仍然是集号或数值。
+    if ((v = lookupShows.find((n) =>
+      t.startsWith(n) && !(/^\d+$/.test(n) && /^[\d季集年]/.test(t.slice(n.length)))
+    ))) {
+      const matches = showNames.get(v);
+      if (matches.length > 1) ambiguous.push(matches);
+      else given.push(matches[0]);
+      cut(v);
+      continue;
+    }
+    if ((v = t.match(/^(电影|电视剧)/))) {
+      const medium = fxIndex().find((item) => item.field === 'medium' && item.name === v[0]);
+      if (!medium) return fail('当前目录没有收录' + v[0] + '。');
+      media.push(medium);
       cut(v[0]);
       continue;
     }
@@ -158,7 +189,7 @@ function actorQuery(q) {
     }
     if (t.startsWith('正篇')) t = '正片' + t.slice(2);
     if (t.startsWith('预告') && !t.startsWith('预告片')) t = '预告片' + t.slice(2);
-    if ((v = kinds.slice(4).find((k) => t.startsWith(k)))) {
+    if ((v = assetKinds.find((k) => t.startsWith(k)))) {
       if (type !== '全部' && type !== v) return fail('一次只查一种素材用途，请保留一个类型。');
       type = v;
       cut(v);
@@ -220,12 +251,12 @@ function actorQuery(q) {
     }
     if (
       (v = t.match(
-        /^(tmdb|imdb|演员编号|人物编号|单集编号|作品编号|编号)?(?:id|编号)?(tt\d+|\d+|tv_\d+(?:_\d+){0,2})(年)?/,
+        /^(tmdb|imdb|演员编号|人物编号|单集编号|作品编号|编号)?(?:id|编号)?(tt\d+|\d+|tv_\d+(?:_\d+){0,2}|movie_\d+)(年)?/,
       ))
     ) {
       let id = v[2],
         prefix = v[1],
-        n = DATA.nodes.find((n) => n.key === id || (n.tmdb && String(n.tmdb) === id) || n.imdb === id),
+        n = nodes[id] || DATA.nodes.find((n) => (n.tmdb && String(n.tmdb) === id) || n.imdb === id),
         a = fullCast.find((a) => String(a.id) === id);
       if (prefix === '演员编号' || prefix === '人物编号') {
         if (!a) return fail(localCatalog ? '库内未找到该演员编号。' : '样本中未找到该演员编号。');
@@ -243,13 +274,13 @@ function actorQuery(q) {
           return fail('编号与所选类型不符，请核对后再试。');
         if (scope && n.lv && !contains(scope, n) && !contains(n, scope))
           return fail('这些编号不属于同一个季或集。');
-        selectShow(n.show);
+        given.push(n.show);
         if (n.lv && (!scope || n.lv > scope.lv)) scope = n;
       } else if (a && !prefix) stars.push(a.name);
       else if (
         /^\d{3,4}$/.test(id) &&
         !prefix &&
-        (type !== '全部' || kinds.slice(4).some((k) => t.includes(k)))
+        (type !== '全部' || assetKinds.some((k) => t.includes(k)))
       ) {
         if (width && width !== +id) return fail('一次只支持一个宽度条件。');
         width = +id;
@@ -299,7 +330,7 @@ function actorQuery(q) {
       );
       if (possible.length > 1) return fail('多集重名，请加上剧名或集号。');
       scope = v[1];
-      selectShow(scope.show);
+      given.push(scope.show);
       cut(v[0]);
       continue;
     }
@@ -310,6 +341,15 @@ function actorQuery(q) {
     );
   }
   if (!stars.length && g) return fail('请同时输入演员姓名。');
+  for (const matches of ambiguous) {
+    const specific = matches.filter((w) =>
+      (!year || w.date?.startsWith(year)) &&
+      ((sn == null && en == null) || !isMovie(w)) &&
+      (!media.length || media.some((item) => item.refs.has(w.key))) &&
+      (!collections.length || collections.some((item) => item.refs.has(w.key)))
+    );
+    given.push(...(specific.length ? specific : matches));
+  }
   const actorNames = uniq(stars),
     restricted = given.length || actorNames.length || genres.length || roles.length || g;
   if (
@@ -318,6 +358,8 @@ function actorQuery(q) {
       editions.length ||
       complete ||
       restricted ||
+      media.length ||
+      collections.length ||
       width ||
       height ||
       year ||
@@ -411,23 +453,27 @@ function actorQuery(q) {
       .flatMap((w) => w.deep.filter((n) => n.isNode).flatMap(castOf))
       .find((a) => qnorm(a.role) === r)
       ?.role?.trim() || r;
-  const subjects = uniq([...titlesOnly, ...genres, ...roles.map(roleText)]),
-    labelParts = [...actorNames, ...subjects];
+  const subjects = uniq([...given.map((w) => w.key), ...genres, ...roles.map(roleText)]),
+    labelParts = [...actorNames, ...subjects.map((v) => nodes[v]?.name || v)];
   const queryLabel = labelParts.join('、') + (g ? ' 客串' : '');
+  const autoLevel = !!year && !level && type === '剧';
+  const types = autoLevel && works.some(isMovie) ? ['剧', '电影'] : [];
   return {
     qualities: uniq(qualities),
     editions: uniq(editions),
     complete,
     sameEpisode: sameEpisode && actorNames.length > 1,
     omitSeasonAt: scope && en != null && sn == null ? scope.key : '',
-    autoLevel: !!year && !level && type === '剧',
+    autoLevel,
+    types,
+    fx: fxFromTerms([...media, ...collections]),
     simple,
     ids,
     node: scope?.key || '',
     q: queryLabel,
     actorNames,
     year,
-    type,
+    type: types.length ? '全部' : type,
     width,
     op,
     height,

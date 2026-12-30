@@ -7,7 +7,7 @@ export class ApiError extends Error {
 }
 const fields = ['person','show','role','episodeTitle','file'];
 const norm = text => String(text ?? '').normalize('NFKC').toLowerCase()
-  .replace(/[\s·.,，：/《》\-、×+&；;|「」『』“”"'【】()]/gu, '');
+  .replace(/[\s·.,，：/《》\-、×+&；;|「」『』“”"'‘’【】():]/gu, '');
 const uniq = values => [...new Set(values)];
 const crew = n => [...(n.actors || []), ...(n.guests || [])];
 const seasonText = s => s === 0 ? '特别篇' : '第' + s + '季';
@@ -52,9 +52,13 @@ function collectTerms(catalog, clips, levels, byNode) {
   for (const n of catalog.nodes) {
     const key = workOf(n.key), w = byNode.get(key), imdb = levels[n.key]?.IMDb编号 || n.imdb;
     if (!w) throw new Error('作品缺失 ' + key);
-    const aliases = [n.alt,n.tmdb,imdb,levels[n.key]?.IMDb资料?.标题,n.key];
+    const aliases = [n.alt,...(n.aliases||[]),n.tmdb,imdb,levels[n.key]?.IMDb资料?.标题,n.key];
     if (w === n) {
-      add('show',n.name,n.key,key,aliases,{detail:n.date ? n.date.slice(0,4)+' 年首播' : ''});
+      const mediaType = n.mediaType || (key.startsWith('movie_') ? 'movie' : 'tv');
+      const detail = [mediaType==='movie' ? '电影' : '电视剧', n.date?.slice(0,4), n.alt!==n.name && n.alt]
+        .filter(Boolean).join(' · ');
+      aliases.push(n.tmdb && 'TMDB '+n.tmdb,imdb && 'IMDb '+imdb);
+      add('show',n.name,n.key,key,aliases,{detail,mediaType});
     } else if (n.key.split('_').length === 4 && !/^第\s*\d+\s*集$/.test(n.name)) {
       const season = Number(n.key.split('_')[2]);
       add('episodeTitle',n.name,n.key,key,aliases,{nodeKey:n.key,detail:w.name+' · '+seasonText(season)+' 第'+n.num+'集'});
@@ -65,7 +69,7 @@ function collectTerms(catalog, clips, levels, byNode) {
       const person = ids.get(base)?.size > 1 && a.id != null ? base+'（编号 '+id+'）' : base;
       add('person',person,id,key,[base,a.name,a.en,id]);
       if (a.role?.trim() && norm(a.role)) {
-        const role = add('role',a.role.trim(),key+'|'+norm(a.role),key,[],{show:w.name,people:new Set()});
+        const role = add('role',a.role.trim(),key+'|'+norm(a.role),key,[],{show:w.name,showKey:key,people:new Set()});
         role.people.add(id);
         role.detail = w.name+' · '+(role.people.size > 1 ? role.people.size+' 位演员' : person);
       }
@@ -161,7 +165,7 @@ function suggest(db, params) {
     WHERE p.gram=$lead AND ($field='' OR k.field=$field) AND instr(f.form,$q)>0
       AND ($lead=$tail OR EXISTS(SELECT 1 FROM postings p2 WHERE p2.gram=$tail AND p2.term=p.term))
     GROUP BY k.id
-    ORDER BY (score>0) DESC, (precision=2) DESC,score DESC,precision DESC,refCount DESC,k.display,k.id
+    ORDER BY (precision=2) DESC, (score>0) DESC, score DESC,precision DESC,refCount DESC,k.display,k.id
     LIMIT $limit OFFSET $offset
   `).all(args);
   const getRefs=db.prepare(`

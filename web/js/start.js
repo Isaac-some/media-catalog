@@ -3,6 +3,8 @@ const filenameMap = new Map(all.filter((x) => !x.isNode).map((x) => [x.id.toLowe
 const keywordIndex = makeKeywordIndex();
 function artTile(n) {
   const cover = poster(n);
+  if (cover && n.posterFallback)
+    return media(cover) + '<span class="coverCredit" title="本季暂无独立海报">整剧封面</span>';
   // A cover used for navigation is never attached to the episode as a search result.
   if (!cover && n.lv === 2 && n.show.cover) {
     return (
@@ -20,13 +22,17 @@ function artTile(n) {
 }
 init();
 if (!localCatalog) {
-  const example = new URLSearchParams(location.search).get('example');
+  const params = new URLSearchParams(location.search);
+  const example = params.get('example');
+  const work = nodes[params.get('work')];
   const demos = new Map([
     ['episode', '张颂文 狂飙 第1季 第5集 正片 4K'],
     ['versions', '狂飙 第1季 第1集 正片'],
     ['season', '张颂文 狂飙 第1季'],
   ]);
-  search(demos.get(example) || '张颂文');
+  if (work?.lv === 0) go(work, false, true);
+  else if (example === 'crime' && batchWorks.length) openShelf();
+  else search(demos.get(example) || '张颂文');
 }
 st.history.length = 0;
 $('.crumbs [data-act="prev"]')?.remove();

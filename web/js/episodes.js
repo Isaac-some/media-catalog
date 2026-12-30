@@ -8,6 +8,7 @@ const displayKinds = [
   '剧',
   '季',
   '集',
+  '电影',
   '正片',
   '预告片',
   '剧照',
@@ -100,7 +101,9 @@ function overFilm(x) {
 }
 // 卡片上的集数与打开后的分集列表按同一规则计算，一集有多条命中也只列一次。
 function matchingChildren(n, hits = shownHits) {
-  return (n ? n.children : works).filter((child) => hits.some((x) => valid(x, child, st.tab)));
+  const index = hits === shownHits ? hitOrder : new Set(hits);
+  return (n ? n.children : works).filter(child =>
+    child.deep.some(x => index.has(x) && valid(x, child, st.tab)));
 }
 function seasonCount(n, count) {
   const expected = verTotals[n.show.key]?.[n.num];
@@ -333,11 +336,11 @@ function layout() {
       emptyReason(total) +
       '</p>' +
       btn('clear', '清除条件', 'primary') +
-      btn('home', '查看全部剧集', 'soft') +
+      btn('home', '查看全部作品', 'soft') +
       '</div>';
   else if (st.mode === 'A') content = epTab ? episodeGroups() : grouped(matched, n);
   else content = st.mode === 'C' ? mediaTable() : wall();
-  const top = n ? hero(n) + levelFacts(n) : pageHeader(matched);
+  const top = n ? hero(n) + levelFacts(n) + collectionLinks(n) : pageHeader(matched);
   return (
     tags() +
     top +
