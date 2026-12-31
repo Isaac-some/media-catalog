@@ -1,6 +1,6 @@
 // Exercise the static UI with one phrase appearing in four unrelated fields.
 // Only the intercepted catalog response changes. All stored IDs and files stay intact.
-import { lookup, toggleValue } from './test-search.mjs';
+import { filterRelation, lookup, toggleValue } from './test-search.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chromium } from 'playwright';
@@ -61,7 +61,9 @@ try {
   };
   await begin(actor);
   assert.equal(await page.locator('#searchForm [data-field], [data-act=draftOpen]').count(),0);
-  await page.locator('#inlineOptions button').getByText(actor,{exact:true}).click();
+  const suggestion = page.locator('#inlineOptions .option').filter({has:page.getByText(actor,{exact:true})});
+  assert.match(await suggestion.locator('em').innerText(), /演员/);
+  await suggestion.click();
   await submit.click();
   assert.equal(await input.inputValue(),actor);
   assert.equal(await chip('person').count(),0);
@@ -116,7 +118,9 @@ try {
   await input.press('Enter');
   assert.deepEqual(await works(),['绝命毒师']);
   await open();
-  await page.locator('#preciseKeywords [data-relation=keyword]').selectOption('any');
+  const keywordMode = filterRelation(page,'keyword');
+  assert.equal(await keywordMode.current(),'all');
+  await keywordMode.set('any');
   await apply();
   assert.equal(await page.locator('#appliedTerms [data-relation=keyword]').inputValue(),'any');
   await page.locator('#appliedTerms [data-relation=keyword]').selectOption('all');

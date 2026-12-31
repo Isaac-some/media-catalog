@@ -1,5 +1,5 @@
 // Exercise the same controls on the local static app or a deployed sample catalog.
-import { addType, lookup, openFilters, selectFilters, toggleValue } from './test-search.mjs';
+import { addType, filterRelation, lookup, openFilters, selectFilters, toggleValue } from './test-search.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chromium } from 'playwright';
@@ -23,14 +23,15 @@ try {
   await page.locator('#main .showCard').first().waitFor({timeout:60000});
 
   const bar = page.locator('#appliedTerms'), panel = page.locator('#filters');
-  const choose = (root,key) => root.locator('select.termRelation[data-relation="'+key+'"]');
+  const resultMode = key => bar.locator('select.termRelation[data-relation="'+key+'"]');
   const mode = async (root,key,expected) => {
-    const selector = choose(root,key);
-    if (!expected) return assert.equal(await selector.count(),0,key+' 应无下拉框');
-    assert.equal(await selector.first().inputValue(),expected,key+' 的组合方式');
+    if (root === panel) return assert.equal(await filterRelation(page,key).current(),expected,key+' 的组合方式');
+    if (!expected) return assert.equal(await resultMode(key).count(),0,key+' 应无下拉框');
+    assert.equal(await resultMode(key).first().inputValue(),expected,key+' 的组合方式');
   };
   const change = async (root,key,value) => {
-    await choose(root,key).first().selectOption(value);
+    if (root === panel) await filterRelation(page,key).set(value);
+    else await resultMode(key).first().selectOption(value);
     await mode(root,key,value);
   };
   const home = () => page.locator('.brand').click();
@@ -158,7 +159,7 @@ try {
   await check(assets('海报'),'任一演员与海报交集');
   await open();
   await toggleValue(page,'type','预览片段');
-  await mode(panel,'type',null);
+  await mode(panel,'type','any');
   await apply();
   assert.equal(await actor.inputValue(),'any');
   assert.equal(await bar.locator('[data-field="type"]').count(),2);
@@ -166,7 +167,7 @@ try {
   assert.equal(await bar.locator('.termFixed').innerText(),'或');
   await check(assets('海报','预览片段'),'任一演员与两种资源交集');
   assert.deepEqual(errors,[]);
-  console.log('✓ 演员或与资源分类取交集，资源类型固定或，不提供可切换下拉框');
+  console.log('✓ 演员或与资源分类默认取交集，资源类型默认或，常规结果不提供额外下拉框');
 
   const one = async query => {
     await home();
@@ -182,8 +183,7 @@ try {
     const a = await one(left), b = await one(right);
     await one(left + ' ' + right);
     await mode(bar,key,'all');
-    await choose(bar,key).first().selectOption('any');
-    await mode(bar,key,'any');
+    await change(bar,key,'any');
     await check([...a,...b],key+' 的或按各自命中合并');
   }
   const titles = await one('片名：狂飙');

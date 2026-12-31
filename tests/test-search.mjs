@@ -5,10 +5,42 @@ export const selectFilters = (page, text, append = false) =>
     searchTerms(mergeTerms(append ? termsFor(st) : [], typedTerms(text)));
   }, { text, append });
 
-export const openFilters = page => page.locator('#main [data-act="filter"]').click();
+export const openFilters = page => page.locator('#main .filterBtn[data-act="filter"]').click();
 export const applyFilters = page => page.locator('#filters button[type="submit"]').click();
 
 export const filterRow = (page, key) => page.locator('#filters .filterRow[data-key="' + key + '"]');
+
+// These scenarios exercise a single pair within an expression. Resolve its
+// visible line numbers each time, since removing a value renumbers the rest.
+export function filterRelation(page, key) {
+  const lines = page.locator('#filters .filterLine[data-key="' + key + '"][data-num]');
+  const input = page.locator('#filters #logicInput');
+  const pair = async () => {
+    const ids = await lines.evaluateAll(rows => rows.map(row => row.dataset.num));
+    if (ids.length === 1) return null;
+    if (ids.length !== 2) throw Error(key + ' 需要一行或两行，实际有 ' + ids.length + ' 行');
+    const text = await input.inputValue();
+    const [left, right] = ids;
+    const match = text.match(new RegExp('\\b' + left + '\\s*(且|或|AND|OR)\\s*' + right + '\\b', 'i'));
+    if (!match) throw Error('找不到 ' + key + ' 的组合关系，当前表达式为 ' + text);
+    return { left, right, text, match };
+  };
+  return {
+    async current() {
+      const data = await pair();
+      if (!data) return null;
+      return /^(且|AND)$/i.test(data.match[1]) ? 'all' : 'any';
+    },
+    async set(value) {
+      const { left, right, text, match } = await pair();
+      const group = left + (value === 'all' ? ' 且 ' : ' 或 ') + right;
+      const start = text.slice(0, match.index), end = text.slice(match.index + match[0].length);
+      // Preserve the pair's scope if a different field is also present.
+      const wrap = value === 'any' && (start || end) && !(start.endsWith('(') && end.startsWith(')'));
+      await input.fill(start + (wrap ? '(' + group + ')' : group) + end);
+    },
+  };
+}
 
 export async function ensureField(page, key) {
   const row = filterRow(page, key);

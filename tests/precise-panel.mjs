@@ -1,5 +1,5 @@
 // Test via an external preview URL or exercise both deployment modes in memory.
-import { filterRow, lookup } from './test-search.mjs';
+import { filterRelation, filterRow, lookup } from './test-search.mjs';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {chromium} from 'playwright';
@@ -19,7 +19,7 @@ async function run(browser, url) {
   const actors = filterRow(page,'person');
   const input = actors.locator('input[data-lookup]');
   const options = page.locator('#preciseOptions [data-index]');
-  const actorMode = panel.locator('[data-relation=person]').first();
+  const actorMode = filterRelation(page, 'person');
   const apply = () => panel.locator('button[type="submit"]').click();
   const reset = () => panel.locator('[data-act=vfReset]').click();
   const add = async (key, text, name = text) => {
@@ -38,7 +38,7 @@ async function run(browser, url) {
   await open();
   await add('person', '张颂文');
   await add('person', '林鹏');
-  await actorMode.selectOption('any');
+  await actorMode.set('any');
   await apply();
   assert.equal(await query.inputValue(), '狂飙');
   assert.ok((await total()) > 0 && (await total()) < initial);
@@ -60,9 +60,9 @@ async function run(browser, url) {
   assert.match(await panel.locator('#preciseKeywords').innerText(), /秦昊/);
   await panel.locator('[data-precise-convert][data-field=person]').click();
   await add('person', '林鹏');
-  assert.equal(await actorMode.inputValue(), 'all');
+  assert.equal(await actorMode.current(), 'all');
   await panel.locator('#sameEpisode').check();
-  await actorMode.selectOption('any');
+  await actorMode.set('any');
   assert.equal(await panel.locator('#sameEpisode').count(), 0);
   await apply();
   const showNames = () => page.locator('#main .showCard .goShow').evaluateAll(
@@ -71,13 +71,14 @@ async function run(browser, url) {
   assert.equal(any.length, 4, '解除模糊词后，秦昊或林鹏应包含《兵圣》');
   assert.ok((await page.locator('#main').innerText()).includes('兵圣'));
   await open();
-  assert.equal(await actorMode.inputValue(),'any');
-  await actorMode.selectOption('all');
+  assert.equal(await actorMode.current(),'any');
+  await actorMode.set('all');
   await apply();
   assert.equal((await showNames()).length, 3);
   await open();
   await panel.locator('[data-precise-remove]').filter({hasText:'林鹏'}).click();
-  assert.equal(await actorMode.count(), 0);
+  assert.equal(await actorMode.current(), null);
+  assert.equal(await panel.locator('#logicInput').inputValue(), '1');
   await reset();
   assert.equal(await panel.locator('.filterRow').count(), 0);
   await lookup(page,'person','张');
@@ -117,7 +118,7 @@ async function run(browser, url) {
   await page.setViewportSize({width:390,height:720});
   await add('role', 'Gao Qiqiang');
   await add('role', 'Wen Song');
-  await panel.locator('[data-relation=role]').first().selectOption('any');
+  await filterRelation(page, 'role').set('any');
   assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
   await apply();
   assert.ok(await page.evaluate(() => st.roleAny));

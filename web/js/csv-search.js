@@ -231,7 +231,7 @@ function openCsvSearch() {
   };
   apply.onclick = () => {
     if (!term) return;
-    const terms = mergeTerms(base, [term]), plan = vfPlan(terms);
+    const terms = mergeTerms(base, [term]), plan = editQueryPlan(terms);
     if (!plan || plan.error) {
       error.textContent = plan?.error || '请核对其他检索条件。';
       return;

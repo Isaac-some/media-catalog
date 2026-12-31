@@ -133,6 +133,8 @@ const clean = () => ({
   actorNames: [],
   words: [],
   filterHints: [],
+  logicTest: null,
+  logicDraft: null,
   parseError: '',
   inventory: false,
   episodeAll: false,
@@ -214,6 +216,7 @@ function inQuery(n, x, u, s = st) {
   return !s.actorNames.length || s.inventory || actorMatch(n, u, s);
 }
 function eligible(x, u, s = st) {
+  if (s.logicTest) return s.logicTest(x,u);
   const n = u ? u.node : x,
     k = u ? u.kind : n.kind;
   if (

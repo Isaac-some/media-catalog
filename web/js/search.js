@@ -15,9 +15,10 @@ function syncBar() {
   input.value = st.parseError ? queryText() : words.map(t => t.text).join('、');
   bar.classList.toggle('filled', !!input.value);
   showPopup(false);
-  const visible = draft.filter(t => t.key !== 'keyword' || words.length > 1);
-  if (!visible.length) return;
-  const chips = groupedChips(visible, t => {
+  // A lone keyword already appears in the input. Mixed queries need the full expression.
+  if (!draft.length || (draft.length === 1 && words.length === 1)) return;
+  const visible = [...words, ...draft.filter(t => t.key !== 'keyword')];
+  const chip = (t, number='') => {
     let kind = termKinds[t.key] || '关键词';
     let value = t.text;
     // 面板带回的区间和属性已经含有名称，展示时只保留一次。
@@ -30,12 +31,14 @@ function syncBar() {
     }
     return btn(
       'draftRemove:' + draft.indexOf(t),
-      '<small>' + esc(kind) + '：</small><span>' + esc(value) + '</span>' + ic('X', 13),
+      number + '<small>' + esc(kind) + '：</small><span>' + esc(value) + '</span>' + ic('X', 13),
       'term',
       '移除' + kind + '「' + value + '」',
       'data-field="' + t.key + '"',
     );
-  });
+  };
+  const chips = st.logicTest ? btn('editLogic',esc(formatLogic(st.logicDraft.tree)), 'logicSummary','编辑条件关系') +
+    draft.map((t,i)=>chip(t,logicExtra(t)?'':'<strong>'+(i+1)+'</strong>')).join('') : groupedChips(visible,t=>chip(t));
   $('#appliedTerms').innerHTML = '<b>已用条件</b>' + chips + btn('draftReset', '清空重选', 'textBtn');
 }
 // 顶栏只产生文本。保留英文片名里的空格，字段限定仅从筛选或 CSV 进入。
@@ -48,7 +51,10 @@ function barTerms() {
 }
 function applyBar(terms) {
   if (!terms.length) return search('', 'blank');
-  searchTerms(terms, st.sort);
+  if (!st.logicTest) return searchTerms(terms, st.sort);
+  const plan = editQueryPlan(terms);
+  if (!plan || plan.error) return selToast(plan?.error || '请核对条件关系');
+  search(termText(terms),plan,st.sort);
 }
 function withoutTerm(terms,i) {
   const actors = relationGroups(terms).get('person');
@@ -80,6 +86,7 @@ function initBar() {
     const el = e.target.closest('#appliedTerms [data-act]');
     if (!el) return;
     e.stopPropagation();
+    if (el.dataset.act === 'editLogic') { vfPicker(); $('#logicInput').focus(); return; }
     if (el.dataset.act === 'draftReset') return search('', 'blank');
     eraseChip(Number(el.dataset.act.split(':')[1]));
   });
@@ -95,13 +102,18 @@ function initBar() {
     if (composing || !word) return showPopup(false);
     const key = qnorm(word);
     const rows = textRows(word);
-    suggestions = uniq(rows.map(r => r.text)).sort((a,b) =>
+    const kinds = new Map();
+    for (const row of rows) {
+      if (!kinds.has(row.text)) kinds.set(row.text, new Set());
+      kinds.get(row.text).add(row.kind || termKinds[row.key] || '关键词');
+    }
+    suggestions = [...kinds.keys()].sort((a,b) =>
       Number(qnorm(b) === key) - Number(qnorm(a) === key) ||
       Number(qnorm(b).startsWith(key)) - Number(qnorm(a).startsWith(key)) ||
       a.length - b.length || compareTerms(a,b)).slice(0,8);
     pop.innerHTML = '<p>补全关键词 · 指定演员、片名等字段请用「筛选」</p><div id="inlineOptions" role="listbox">' +
       suggestions.map((txt,i) => '<button class="option" type="button" tabindex="-1" role="option" id="word' + i +
-        '" data-index="' + i + '">' + ic('Search',14) + '<span>' + esc(txt) + '</span></button>').join('') + '</div>';
+        '" data-index="' + i + '">' + ic('Search',14) + '<span>' + esc(txt) + '</span><em>' + esc([...kinds.get(txt)].join('、')) + '</em></button>').join('') + '</div>';
     showPopup(!!suggestions.length);
   }
   function complete(i) {

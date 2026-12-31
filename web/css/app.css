@@ -2388,7 +2388,7 @@ dialog.castPop[open] {
 .termRelation:hover { border-color: #618bfa; background-color: #f4f8ff; }
 .termRelation:focus-visible { outline: 2px solid #517beb; outline-offset: -2px; }
 .termFixed, .termBetween { flex: none; font-size: 12px; color: #566783; }
-.termBetween { margin: 0 3px; }
+.termBetween { margin: 0 3px; font-weight: 600; }
 .termBracket { flex: none; color: #617494; font-size: 15px; }
 #appliedTerms .term:focus-visible { outline-offset: -2px; }
 #appliedTerms .term small, .demoTerms small { color: #506493; font-size: 12px; }
@@ -2452,6 +2452,9 @@ dialog.castPop[open] {
   min-height: 43px;
 }
 #suggest .option em {
+  margin-left: auto;
+  max-width: 42%;
+  white-space: normal;
   font-size: 12px;
   min-width: 49px;
   border-radius: 5px;
@@ -4802,7 +4805,7 @@ body {
 dialog.vfPanel {
   position: fixed;
   inset: var(--panel-y,80px) auto auto var(--panel-x,8px);
-  width: min(704px,calc(100vw - 16px));
+  width: min(760px,calc(100vw - 16px));
   max-width: none;
   max-height: none;
   margin: 0;
@@ -4822,22 +4825,51 @@ dialog.vfPanel {
 }
 .filterHead {padding:13px 14px 13px 20px;border-bottom:1px solid var(--line)}
 .filterHead h2 {font-size:16px;line-height:30px}
-.filterHint, .filterSort, #filterCount, #filterQuick {font-size:13px;color:var(--muted)}
+.filterSort, #filterCount, #filterQuick {font-size:13px;color:var(--muted)}
 .filterSort {margin-left:auto;gap:2px}
 .filterSort select {border:0;background:white;cursor:pointer;height:28px}
 .filterBody {padding:18px 20px;overflow:auto;overscroll-behavior:contain}
 .filterWords, .filterWords > div {display:flex;align-items:center;flex-wrap:wrap;gap:7px}
-.filterWords {padding-bottom:14px;margin-bottom:15px;border-bottom:1px solid var(--line)}
-.filterWords b {font-size:13px;font-weight:500;color:#55647e}
+/* 固定关系式，滚动时仍可对照下方编号。 */
+.logicEditor {padding:14px 20px 12px;background:#f7f9fd;border-bottom:1px solid var(--line);flex:none}
+.logicTop,.logicEntry,.logicTools {display:flex;align-items:center;gap:8px}
+.logicTop {margin-bottom:8px}
+.logicTop label {font-size:14px;font-weight:600}
+#logicMode {color:#536780;background:#e9eef7;font-size:12px;border-radius:4px;padding:1px 6px}
+#logicReset {margin-left:auto;color:var(--blue);font-size:13px}
+#logicReset:disabled {visibility:hidden}
+.logicEntry {border:1px solid #cad6e8;background:white;padding:4px;border-radius:7px;min-width:0}
+.logicEntry:has([aria-invalid=true]) {border-color:#d65449}
+.logicEntry:focus-within {border-color:var(--blue);box-shadow:0 0 0 3px #3562ef16}
+#filters #logicInput {flex:1;width:0;padding:0 7px;font-size:15px;line-height:30px;color:#182e59;font-variant-numeric:tabular-nums}
+#logicInput:disabled {opacity:1;-webkit-text-fill-color:var(--muted)}
+.logicTools {gap:4px}
+.logicTools button {border-radius:4px;min-width:32px;height:28px;background:#edf3ff;color:#2454c8;font-weight:550}
+.logicTools button:disabled {background:#f4f6fa;color:#8997b0}
+.logicTools button:hover:not(:disabled), .filterNum:hover {background:#dbe7ff}
+#logicHelp {display:block;margin-top:7px;font-size:12px;color:var(--muted)}
+.filterLine {display:grid;grid-template-columns:28px minmax(0,1fr);align-items:start;gap:10px;margin-bottom:13px}
+.filterNum {margin-top:4px;height:28px;border-radius:6px;background:#eef3ff;color:#2453bc;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.logicSummary {font-size:13px;color:#224399;background:#eef3ff;border:1px solid #dae5ff;border-radius:5px;padding:4px 7px;overflow-wrap:anywhere;text-align:left}
+#appliedTerms .term strong {border-right:1px solid #b9cdfe;padding-right:5px;margin-right:6px}
+.filterSource {display:flex;align-items:center;gap:7px;padding:0 10px;min-height:36px;font-weight:500}
+.filterSource .ic {color:var(--muted)}
+#filters [data-select-field] small, #fieldList em {
+  color:#657693;font-size:12px;font-weight:400;font-style:normal;white-space:nowrap;
+}
+#fieldList em {margin-left:auto}
+#fieldList button[aria-pressed=true] .ic:last-child {margin-left:0}
+.filterWords {grid-column:3/-1;min-height:36px}
+.filterBase {padding-bottom:13px;border-bottom:1px solid var(--line)}
 .filterWords > div, .filterWords button {max-width:100%}
 .preciseConvert {font-size:13px;color:var(--blue);gap:2px}
 .preciseConvert:hover {text-decoration:underline}
-.filterRow {
+.filterRow, .filterBase {
   display:grid;
-  grid-template-columns:minmax(144px,168px) 106px minmax(0,1fr) 24px;
-  gap:7px 10px;align-items:start;margin-bottom:12px;
+  grid-template-columns:minmax(144px,178px) 104px minmax(0,1fr) 24px;
+  gap:7px 10px;align-items:start;
 }
-.filterRow > * {min-width:0}
+.filterRow > *, .filterBase > * {min-width:0}
 #filters .filterRow select, .filterRow [data-select-field], .filterValue, .filterNumber input, .filterFixed {
   border:1px solid #d4dce8;border-radius:6px;min-height:36px;font-size:14px;background:white;
 }
@@ -4846,10 +4878,13 @@ dialog.vfPanel {
 .filterRow [data-select-field], .filterFixed {display:flex;align-items:center;justify-content:flex-start;gap:7px}
 .filterRow [data-select-field] .ic, .filterValue > .ic, [data-values], [data-drop-row] {color:#75849b}
 .filterRow [data-select-field] .ic:last-child {margin-left:auto}
+#filters [data-select-field] {height:auto;padding-block:5px}
+#filters [data-select-field] span {white-space:normal;text-align:left;line-height:1.3;overflow-wrap:anywhere}
 .filterTag span, .preciseConvert span, [data-select-field] span, .filterList span, .filterList b {
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
-.filterFixed {background:#f6f8fb;border-color:#ebeff5;color:#53627a;cursor:default}
+.filterFixed {background:#f6f8fb;border-color:#ebeff5;color:#53627a;cursor:default;justify-content:center;font-size:13px;gap:4px}
+.filterFixed b {font-weight:600;color:#253c61}
 .filterValue {display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:4px 8px;min-width:0}
 .filterValue:focus-within, .filterRow [data-select-field][aria-expanded=true], .filterNumber input:focus {
   outline:none;border-color:#537ff7;box-shadow:0 0 0 2px #2857dd13;
@@ -4886,7 +4921,7 @@ dialog.vfPanel {
 #filterCount {margin-right:auto}
 #filterCount strong {font-size:14px;color:var(--blue)}
 #filterMenu {
-  position:fixed;z-index:1;width:min(256px,calc(100vw - 16px));
+  position:fixed;z-index:1;width:min(306px,calc(100vw - 16px));
   display:flex;flex-direction:column;
   padding:5px;background:white;border:1px solid #dfe4ee;border-radius:9px;
   box-shadow:0 5px 14px #1423440c,0 12px 28px #14234417;
@@ -4920,10 +4955,18 @@ dialog.vfPanel {
   #filters {max-height:88dvh}
   .filterHead, .filterFoot {padding:10px 12px;gap:6px}
   .filterBody {padding:14px 12px}
-  .filterHint {display:none}
-  .filterRow {grid-template-columns:minmax(0,1fr) 104px 24px;gap:8px;margin-bottom:15px}
-  .filterRow + .filterRow {border-top:1px solid var(--line);padding-top:14px}
-  .filterExtras, .filterValue, .filterNumber {grid-column:1 / -1}
+  .logicEditor {padding:10px 12px}
+  .logicTools button {min-width:26px}
+  .logicTools {gap:2px}
+  .filterLine {grid-template-columns:23px minmax(0,1fr);gap:6px}
+  .filterNum {height:25px}
+  .filterBase {border:0;padding-bottom:0}
+  .filterRow, .filterBase {grid-template-columns:minmax(0,1fr) 86px 22px;gap:6px}
+  .filterRow [data-select-field] small {display:none}
+  .filterSource {padding:0}
+  #filters [data-select-field] {padding-inline:7px;gap:5px}
+  #filters [data-select-field] .ic:first-child {display:none}
+  .filterExtras, .filterValue, .filterWords, .filterNumber {grid-column:1 / -1}
   [data-drop-row] {grid-row:1;grid-column:3}
   #filterQuick {border-left:0;padding-left:0;flex-wrap:wrap}
   #vfError {flex-basis:100%}

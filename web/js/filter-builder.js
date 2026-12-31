@@ -1,5 +1,5 @@
 'use strict';
-// Each row represents one field. Values are the same terms used by search,
+// Each row represents one numbered condition. Terms are shared with search,
 // selection and CSV. Only the dialog's private copy changes until Apply.
 const filterSections = [
   ['作品与人物', [
@@ -35,6 +35,17 @@ const filterSections = [
 const filterFields = new Map(filterSections.flatMap(([,fields]) => fields.map(([key,label,icon,aliases]) =>
   [key, {label, icon, search:qnorm([label, key, aliases, key === 'type' ? displayKinds.slice(1).join(' ') : ''].join(' '))}])));
 
+const numberKey = k => Object.hasOwn(dimensions,k) || Object.hasOwn(fxRanges,k);
+const isEnum = k => Object.hasOwn(fxEnums,k) || ['type','fmt','quality','edition'].includes(k);
+function filterInputKind(key) {
+  if (numberKey(key)) return '数值区间';
+  if (key==='episodeTitle') return '定位单集';
+  if (key==='work') return '定位作品';
+  if (key==='tmdb' || key==='imdb') return '定位作品或单集';
+  if (singleTerm.has(key)) return '单选';
+  return isEnum(key) ? '勾选多项' : '搜索多选';
+}
+
 function filterKey(t) {
   if (t.key.startsWith('fx_')) return fxCache.byKey.get(t.key)?.field || t.key.slice(3);
   return t.key;
@@ -64,8 +75,6 @@ function filterNumber(key, term) {
 function vfPicker() {
   const start = barTerms();
   const isBase = t => ['keyword','csv'].includes(t.key);
-  const numberKey = k => Object.hasOwn(dimensions,k) || Object.hasOwn(fxRanges,k);
-  const isEnum = k => Object.hasOwn(fxEnums,k) || ['type','fmt','quality','edition'].includes(k);
   const fieldName = key => filterFields.get(key).label;
   const values = k => terms.filter(t => filterKey(t) === k);
   const has = k => terms.some(t => filterKey(t) === k);
@@ -74,15 +83,16 @@ function vfPicker() {
   const originalWords = start.filter(isBase);
   const opener = document.activeElement?.closest('[data-act=filter]') || $('#main [data-act=filter]');
   let terms = start.slice(), keys = [], conversions = [], preview, active, scope;
-  const queries = new Map();
+  const queries = new Map(), pending = new Set();
+  let lines = [], sequence = 0, initial = true;
   const roleTitles = new Map(start.filter(t=>t.roleOwner).map(t=>[t.text,t.roleOwner]));
   const lifecycle = new AbortController();
   openPanel('vfPanel',
     '<form id="filters" autocomplete="off" novalidate><div class="filterHead">' +
-    '<h2>条件筛选</h2><span class="filterHint">不同字段需同时满足</span>' +
+    '<h2>条件筛选</h2>' +
     '<label class="filterSort">'+ic('ArrowUpDown',14)+'<select id="sort" aria-label="排序">' +
     ['默认顺序','宽度从大到小','宽度从小到大'].map(o => '<option'+(st.sort===o ? ' selected' : '')+'>'+o+'</option>').join('') +
-    '</select></label>'+closeBtn()+'</div><div class="filterBody">'+
+    '</select></label>'+closeBtn()+'</div>'+logicControls()+'<div class="filterBody">'+
     '<div id="preciseKeywords"></div><div id="filterRows"></div>' +
     '<div class="filterAdd"><button type="button" id="addFilter" aria-haspopup="listbox">'+ic('Plus',16)+
     '添加条件</button><div id="filterQuick"></div></div></div>' +
@@ -91,7 +101,9 @@ function vfPicker() {
     '<div id="filterMenu" hidden></div></form>');
   const form = $('#filters'), rows = $('#filterRows'), menu = $('#filterMenu'), body = $('.filterBody');
   const count = $('#filterCount'), error = $('#vfError');
-  const rowOf = key => rows.querySelector('[data-key="'+key+'"]');
+  const rowOf = key => [...rows.querySelectorAll('.filterRow[data-key="'+key+'"]')].at(-1);
+  const editor = logicEditor(), expression = $('#logicInput');
+  const lineOf = el => lines[Number(el.closest('.filterLine')?.dataset.num)-1];
   const listeners = {signal:lifecycle.signal};
   function locate() {
     const b = opener?.getBoundingClientRect();
@@ -112,6 +124,7 @@ function vfPicker() {
   },{once:true});
 
   function clearField(key) {
+    pending.delete(key);
     keys = keys.filter(k => k !== key);
     terms = terms.filter(t => filterKey(t) !== key);
     queries.delete(key);
@@ -129,7 +142,7 @@ function vfPicker() {
     terms = normalizedTerms(terms);
     const people = values('person').filter(t => !t.unmatched);
     if (!people.length) terms = terms.filter(t => t.key !== 'guest');
-    if (people.length < 2 || people.some(t => t.relation === 'any')) terms = terms.filter(t => t.key !== 'sameEpisode');
+    if (people.length < 2) terms = terms.filter(t => t.key !== 'sameEpisode');
     const plan = vfPlan(terms);
     scope = plan && !plan.error ? asView(plan,'') : clean();
     if (scope.node?.lv === 2 || scope.episodeNo != null) terms = terms.filter(t => t.key !== 'complete');
@@ -156,32 +169,39 @@ function vfPicker() {
         '" data-field="'+esc(t.key)+'" aria-label="移除'+esc(name)+'" title="'+esc(name)+'"><span>'+esc(name)+'</span>'+ic('X',12)+'</button>';
     }).join('');
   }
-  function keywordHTML() {
-    conversions = [];
-    const words = values('keyword');
-    const multiple = words.length > 1;
-    const relation = multiple ? relationSelect('keyword',words[0].relation || 'all','关键词') : '';
-    return (words.length ? '<div class="filterWords"><b>关键词</b>'+relation+words.map(t => {
-      const actions = preciseConversions(t).map(row => {
-        const i = conversions.push({t,row})-1;
-        const name = row.key === 'show' ? showTerm(nodes[row.identity]).text : row.text;
-        return '<button type="button" data-precise-convert="'+i+'" data-field="'+esc(row.key)+
-          '" class="preciseConvert">'+ic('ChevronRight',13)+'<span>转为'+esc(preciseFields[row.key])+'「'+esc(name)+'」</span></button>';
-      }).join('');
-      return '<div>'+badges([t])+actions+'</div>';
-    }).join('')+'</div>' : '') + (has('csv') ? '<div class="filterWords"><b>CSV</b>'+badges(values('csv'))+'</div>' : '');
+  function baseHTML(t) {
+    const csv = t.key==='csv';
+    const actions = csv ? '' : preciseConversions(t).map(row => {
+      const i = conversions.push({t,row})-1;
+      const name = row.key === 'show' ? showTerm(nodes[row.identity]).text : row.text;
+      return '<button type="button" data-precise-convert="'+i+'" data-field="'+esc(row.key)+
+        '" class="preciseConvert">'+ic('ChevronRight',13)+'<span>转为'+esc(preciseFields[row.key])+'「'+esc(name)+'」</span></button>';
+    }).join('');
+    return '<div class="filterBase"><div class="filterSource">'+ic(csv?'FileText':'Search',16)+(csv?'CSV':'关键词')+
+      '</div><span class="filterFixed">'+(csv?'同列任一':'模糊匹配')+'</span><div class="filterWords">'+badges([t])+actions+'</div></div>';
   }
-  function rowHTML(key) {
+  function actorExtras() {
+    const people = values('person');
+    if (!people.length) return '';
+    let both = false;
+    try {
+      const combo = logicTerms(lines.map(l=>l.term || {key:l.key}),editor.read());
+      both = people.length>1 && combo && !combo.some(t=>t.key==='person' && t.relation==='any');
+    } catch { /* An incomplete expression is validated before preview and Apply. */ }
+    if (!both && !expression.hasAttribute('aria-invalid')) terms = terms.filter(t=>t.key!=='sameEpisode');
+    return extra('guest','仅看客串') + (both ? extra('sameEpisode','仅看同集') +
+      '<small>'+(has('sameEpisode') ? '同一集的名单须包含所有所选演员。' :
+      '先找共同参演的作品，单集按'+esc(people[0].text)+'的名单筛选。')+'</small>' : '');
+  }
+  function rowHTML(line) {
+    const {key,term} = line;
     const {label,icon} = filterFields.get(key);
-    const list = values(key);
-    const multi = list.length > 1;
-    const configurable = multi && (allByDefault.has(key) || fxRelationFields.has(key));
+    const list = term ? [term] : [];
+    const last = lines.findLast(l=>l.key===key)===line;
     const single = singleTerm.has(key);
-    const op = configurable ? relationSelect(key,list[0]?.relation || (allByDefault.has(key)?'all':'any'),label)
-      .replace('>且<','>全部（且）<').replace('>或<','>任一（或）<') :
-      '<span class="filterFixed">'+(multi ? '任一（或）' : (isEnum(key) || single ? '等于' : '精确匹配'))+'</span>';
     let value;
-    if (isEnum(key)) {
+    if (!last) value = '<div class="filterValue">'+badges(list)+'</div>';
+    else if (isEnum(key)) {
       value = '<div class="filterValue filterEnum">' + badges(list) +
         '<button type="button" data-values aria-label="选择'+label+'" aria-haspopup="listbox">'+
         (!list.length ? '<span>请选择'+label+'</span>' : '')+ic('ChevronDown',15)+'</button></div>';
@@ -192,23 +212,21 @@ function vfPicker() {
         '<input type="text" data-lookup role="combobox" maxlength="128" aria-label="查找'+label+'" placeholder="'+hint+
         '" value="'+esc(queries.get(key))+'" aria-expanded="false" aria-autocomplete="list"></div>';
     }
+    const kind = filterInputKind(key);
+    const hint = numberKey(key) ? '' : isEnum(key) ? '选项' : single ? '单选' : '搜索';
     const selector = '<button type="button" data-select-field aria-haspopup="listbox" aria-label="更换字段，当前为'+
-      label+'">'+ic(icon,16)+'<span>'+label+'</span>'+ic('ChevronDown',14)+'</button>';
+      label+'" title="'+label+' · '+kind+'">'+ic(icon,16)+'<span>'+label+'</span>'+
+      (hint ? '<small>'+hint+'</small>' : '')+ic('ChevronDown',14)+'</button>';
     let footer = '';
-    if (key==='person' && list.length) {
-      const both = multi && list[0].relation !== 'any';
-      footer = extra('guest','仅看客串') + (both ? extra('sameEpisode','仅看同集') +
-        '<small>'+(has('sameEpisode') ? '同一集的名单须包含所有所选演员。' :
-        '先找共同参演的作品，单集按'+esc(list[0].text)+'的名单筛选。')+'</small>' : '');
-    }
+    if (last && key==='person' && has('person')) footer = actorExtras();
     const firstVersion = ['quality','edition','type'].find(k=>keys.includes(k) &&
       (k!=='type' || values(k).some(t=>t.text==='正片') || has('complete')));
-    if (key === firstVersion && scope.node?.lv !== 2 && scope.episodeNo == null)
+    if (last && key === firstVersion && scope.node?.lv !== 2 && scope.episodeNo == null)
       footer = extra('complete',verLabel(scope));
     return '<div class="filterRow" data-key="'+key+'">'+selector+
-      (numberKey(key) ? filterNumber(key,list[0]) : op + value) +
+      (numberKey(key) ? filterNumber(key,list[0]) : '<span class="filterFixed">'+(isEnum(key)?'等于':'精确匹配')+'</span>'+value) +
       '<button type="button" data-drop-row aria-label="删除'+label+'条件" title="删除条件">'+ic('X',17)+'</button>'+
-      (footer ? '<div class="filterExtras">'+footer+'</div>' : '')+'</div>';
+      (footer ? '<div class="filterExtras"'+(key==='person'?' id="actorExtras"':'')+'>'+footer+'</div>' : '')+'</div>';
   }
 
 
@@ -226,7 +244,7 @@ function vfPicker() {
     min.placeholder = pair ? '最小值' : '输入数值';
     max.previousElementSibling.hidden = max.hidden = max.disabled = !pair;
   }
-  function currentTerms(focus) {
+  function currentTerms(focus, forLookup=false) {
     const result = terms.filter(t => !numberKey(filterKey(t)));
     for (const select of rows.querySelectorAll('.filterOp')) {
       const key = select.closest('.filterRow').dataset.key, op = select.value;
@@ -240,15 +258,25 @@ function vfPicker() {
         result.push({...fxTerms({[key]:bounds})[0],comparison:op==='区间' ? undefined : op});
       }
     }
-    if ((has('quality') || has('edition') || has('complete')) && values('type').some(t=>t.text!=='正片'))
-      throw Error('指定正片版本时，请只选择正片或清除资源类型。');
-    for (let i=0;i<result.length;i++) {
-      const t = result[i];
-      if (t.key==='role') result[i] = {...t,roleOwner:roleTitles.get(t.text)};
+    if (forLookup) return {result};
+    const entries = new Map(result.map(t=>[logicKey(t),t]));
+    const parts = [], index = [];
+    for (const line of lines) {
+      let term = entries.get(line.term ? logicKey(line.term) : line.key);
+      if (term?.key==='role') term = {...term,roleOwner:roleTitles.get(term.text)};
+      index.push(term ? parts.push(term) : null);
     }
-    const plan = vfPlan(result);
+    const extras = result.filter(logicExtra);
+    const parsed = editor.read();
+    if (focus && index.includes(null) && editor.custom())
+      throw Error('请补全第 '+(index.indexOf(null)+1)+' 条条件，或删除这一行。');
+    const tree = remapLogic(parsed, n=>index[n-1]);
+    if (logicTerms(parts, tree) && (has('quality') || has('edition') || has('complete')) &&
+      values('type').some(t=>t.text!=='正片'))
+      throw Error('指定正片版本时，请只选择正片或清除资源类型。');
+    const plan = planWithLogic(parts,tree,extras);
     if (!plan || plan.error) throw Error(plan?.error || '请核对检索条件');
-    return {result, plan};
+    return {result:[...parts,...extras],plan};
   }
   function refreshCount() {
     clearTimeout(preview);
@@ -266,12 +294,51 @@ function vfPicker() {
       } catch (e) { error.textContent = e.message; }
     }, 100);
   }
+  // Preserve row identity when a value, row number or field changes. A newly
+  // chosen value fills a pending row before another row is appended.
+  function arrange() {
+    const parts = terms.filter(t=>!logicExtra(t) && (isBase(t) || filterFields.has(filterKey(t))));
+    const pool = new Map(parts.map(t=>[logicKey(t),t]));
+    const next = [];
+    function add(key,term,id=++sequence) {
+      if (term) pool.delete(logicKey(term));
+      next.push({key,term,id});
+    }
+    if (initial) {
+      for (const t of st.logicDraft?.rows || []) {
+        const term = pool.get(logicKey(t));
+        if (term) add(filterKey(term),term);
+      }
+      initial = false;
+    }
+    for (const line of lines) {
+      const t = line.term && pool.get(logicKey(line.term));
+      if (t) add(line.key,t,line.id);
+      else if (!line.term && keys.includes(line.key)) {
+        const match = [...pool.values()].find(t=>filterKey(t)===line.key);
+        if (match) pending.delete(line.key);
+        if (match || pending.has(line.key) || !has(line.key)) add(line.key,match,line.id);
+      }
+    }
+    for (const term of pool.values()) add(filterKey(term),term);
+    for (const key of keys) {
+      if (!next.some(l=>l.key===key) || (pending.has(key) && !next.some(l=>l.key===key && !l.term))) add(key);
+    }
+    lines = [...next.filter(l=>l.term && isBase(l.term)),...next.filter(l=>!l.term || !isBase(l.term))];
+    editor.sync(lines);
+  }
   function renderRows() {
     // Keep the actual inputs, including partly typed decimal numbers.
     const saved = [...rows.querySelectorAll('.filterOp')].map(el=>el.closest('.filterRow'));
     reconcile();
-    $('#preciseKeywords').innerHTML = keywordHTML();
-    rows.innerHTML = keys.map(rowHTML).join('');
+    arrange();
+    conversions = [];
+    const numbered = lines.map(({key,term},i)=>'<div class="filterLine" data-key="'+key+'" data-num="'+(i+1)+'">'+
+      '<button type="button" class="filterNum" data-insert="'+(i+1)+'" title="将条件编号插入关系式">'+(i+1)+'</button>'+
+      (term && isBase(term) ? baseHTML(term) : rowHTML(lines[i]))+'</div>');
+    const first = lines.filter(l=>l.term && isBase(l.term)).length;
+    $('#preciseKeywords').innerHTML = numbered.slice(0,first).join('');
+    rows.innerHTML = numbered.slice(first).join('');
     for (const row of saved) rowOf(row.dataset.key)?.replaceWith(row);
     rows.querySelectorAll('.filterOp').forEach(syncNumber);
     const shortcuts = ['person','show','type','year'].filter(k => !keys.includes(k));
@@ -332,7 +399,7 @@ function vfPicker() {
       list.innerHTML = filterSections.map(([group,items])=>{
         const buttons = items.filter(([k])=>filterFields.get(k).search.includes(text)).map(([k,label,icon])=>
           '<button type="button" data-add-field="'+k+'" aria-pressed="'+keys.includes(k)+'">'+ic(icon,16)+
-          '<span>'+label+'</span>'+(keys.includes(k) ? ic('Check',15):'')+'</button>').join('');
+          '<span>'+label+'</span><em>'+filterInputKind(k)+'</em>'+(keys.includes(k) ? ic('Check',15):'')+'</button>').join('');
         return buttons ? '<small>'+group+'</small>'+buttons : '';
       }).join('') || noItems('没有匹配的字段');
       active.index = 0;
@@ -342,14 +409,28 @@ function vfPicker() {
     query.oninput();
     query.focus({preventScroll:true});
   }
+  function removeLine(line) {
+    const {key,term} = line;
+    if (lines.filter(l=>l.key===key).length===1) return clearField(key);
+    if (term) terms = withoutTerm(terms,terms.indexOf(term));
+    else pending.delete(key);
+    queries.delete(key);
+    lines = lines.filter(l=>l!==line);
+  }
   function chooseField(key,replace) {
+    const old = replace && lineOf(active.target);
     dismiss();
-    if (!keys.includes(key)) {
-      const index = replace ? keys.indexOf(replace) : keys.length;
-      if (replace) clearField(replace);
-      keys.splice(index,0,key);
-      renderRows();
-    }
+    const repeat = !singleTerm.has(key) && !numberKey(key);
+    if (old && replace!==key && (!keys.includes(key) || repeat && has(key) && !pending.has(key))) {
+      const i = lines.indexOf(old);
+      removeLine(old);
+      lines = lines.filter(l=>l!==old);
+      lines.splice(i,0,{id:old.id,key});
+      keys=uniq([...keys,key]);
+      pending.add(key);
+    } else if (!keys.includes(key)) keys.push(key);
+    else if (!old && repeat && has(key)) pending.add(key);
+    renderRows();
     const row = rowOf(key);
     row.scrollIntoView({block:'nearest'});
     const target = row.querySelector('[data-values],input');
@@ -400,7 +481,7 @@ function vfPicker() {
       const more = $('#preciseMore');
       if (more) more.disabled = true;
       try {
-        const page = await preciseCandidates(key,word,currentTerms(false).result,state.offset || 0,state.req.signal);
+        const page = await preciseCandidates(key,word,currentTerms(false,true).result,state.offset || 0,state.req.signal);
         if (active !== state) return;
         const scroll = list.scrollTop;
         state.items.push(...page.items);
@@ -438,7 +519,11 @@ function vfPicker() {
       return;
     }
     queries.delete(key);
-    if (keyword) terms = terms.filter(t=>t!==keyword);
+    if (keyword) {
+      const source = lines.find(l=>l.term===keyword);
+      if (source) {source.key=key;source.term=null;}
+      terms = terms.filter(t=>t!==keyword);
+    }
     if (row.key==='role' && !fixed.length && owner) roleTitles.set(row.text,owner);
     if (row.key==='show' || episode) {
       terms = terms.filter(t=>t.key!=='show' || !implicit.has(t.identity));
@@ -474,6 +559,11 @@ function vfPicker() {
       return;
     }
     const key = b.closest('.filterRow')?.dataset.key, data = b.dataset;
+    if (b.id==='logicReset' || 'insert' in data) {
+      if (b.id==='logicReset') editor.reset();
+      else editor.insert(data.insert);
+      return editLogic();
+    }
     if (b.id==='addFilter' || 'selectField' in data)
       return active?.target===b ? dismiss() : fields(b,key);
     if (data.addField) return chooseField(data.addField,active.key);
@@ -491,16 +581,32 @@ function vfPicker() {
     if (data.act==='vfReset') {
       terms = originalWords.slice();
       keys = [];
+      lines = [];
+      pending.clear();
+      editor.clear();
       queries.clear();
       roleTitles.clear();
       $('#sort').selectedIndex = 0;
-    } else if ('preciseRemove' in data) terms = withoutTerm(terms,+data.preciseRemove);
-    else if ('dropRow' in data) clearField(key);
+    } else if ('preciseRemove' in data) {
+      const field = lineOf(b).key;
+      terms = withoutTerm(terms,+data.preciseRemove);
+      if (!has(field) && !pending.has(field)) {
+        keys = keys.filter(k=>k!==field);
+        queries.delete(field);
+      }
+    } else if ('dropRow' in data) removeLine(lineOf(b));
     else return;
     dismiss();
     renderRows();
   };
+  function editLogic() {
+    editor.edit();
+    const extras = $('#actorExtras');
+    if (extras) extras.innerHTML = actorExtras();
+    refreshCount();
+  }
   form.oninput = ({target}) => {
+    if (target===expression) return editLogic();
     if (target.matches('[data-lookup]')) {
       queries.set(target.closest('.filterRow').dataset.key,target.value);
       lookup(target);
@@ -512,15 +618,13 @@ function vfPicker() {
       syncNumber(target);
       return refreshCount();
     }
-    const field = target.dataset.relation;
-    if (field) terms = terms.map(t=>filterKey(t)===field ? {...t,relation:target.value} : t);
-    else if (target.type==='checkbox') {
+    if (target.type==='checkbox') {
       const key = target.id;
       terms = terms.filter(t=>t.key!==key);
       if (target.checked) terms.push({key,text:({guest:'客串',sameEpisode:'同集',complete:verLabel(scope)})[key]});
     } else return;
     renderRows();
-    (field ? form.querySelector('[data-relation="'+field+'"]') : $('#'+target.id))?.focus({preventScroll:true});
+    $('#'+target.id)?.focus({preventScroll:true});
   };
   form.onkeydown = e => {
     if (e.isComposing) return;
@@ -557,10 +661,10 @@ function vfPicker() {
         lookup(input);
         throw Error('请从候选中选择'+fieldName(key)+'，或清空输入。');
       }
-      const {result} = currentTerms(true);
+      const {result,plan} = currentTerms(true);
       const order = $('#sort').value;
       closePanel();
-      searchTerms(result,order);
+      search(termText(result),plan,order);
     } catch (err) { error.textContent = err.message; }
   };
   fxIndex();
