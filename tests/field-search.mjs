@@ -1,5 +1,6 @@
 // Exercise the static UI with one phrase appearing in four unrelated fields.
 // Only the intercepted catalog response changes. All stored IDs and files stay intact.
+import { lookup, toggleValue } from './test-search.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chromium } from 'playwright';
@@ -53,7 +54,7 @@ try {
   };
   const posters = async () => {
     await open();
-    await page.locator('#filters input[name=type][value=海报]').check();
+    await toggleValue(page,'type','海报');
     await apply();
     assert.match(await chip('type').innerText(), /海报/);
     assert.equal(await count('全部'), await count('海报'));
@@ -88,8 +89,7 @@ try {
   for (const [field,work] of Object.entries(matches)) {
     await page.locator('.brand').click();
     await open();
-    await page.locator('#preciseField').selectOption(field);
-    await page.locator('#preciseInput').fill(actor);
+    await lookup(page,field,actor);
     await page.locator('#preciseOptions [data-field='+field+']').filter({hasText:actor}).first().click();
     await apply();
     if (field==='show') assert.ok((await chip('show').innerText()).includes(title));

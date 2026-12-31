@@ -1,5 +1,5 @@
 // Exercise the same controls on the local static app or a deployed sample catalog.
-import { addType, selectFilters } from './test-search.mjs';
+import { addType, lookup, openFilters, selectFilters, toggleValue } from './test-search.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chromium } from 'playwright';
@@ -35,11 +35,7 @@ try {
   };
   const home = () => page.locator('.brand').click();
   const enter = query => selectFilters(page,query,true);
-  const open = async () => {
-    await page.locator('#main [data-act="filter"]').click();
-    if (!await panel.locator('#fxMore').evaluate(el=>el.open))
-      await panel.locator('#fxMore summary').click();
-  };
+  const open = () => openFilters(page);
   const apply = () => panel.locator('button[type="submit"]').click();
   const scope = () => page.evaluate(()=>{
     const {keys,total,selected} = resultScope();
@@ -103,13 +99,13 @@ try {
   await removeGenre('剧情');
   await check(all,'删除最后一个题材');
   await open();
-  const genre = name => panel.locator('[data-fx-field="genre"]').getByRole('button',{name,exact:true});
-  for (const name of group) await genre(name).click();
+  const genre = name => toggleValue(page,'genre',name);
+  for (const name of group) await genre(name);
   await mode(panel,'genre','any');
   await change(panel,'genre','all');
-  await genre('悬疑').click();
+  await genre('悬疑');
   await mode(panel,'genre',null);
-  await genre('悬疑').click();
+  await genre('悬疑');
   await mode(panel,'genre','any');
   await apply();
   await check(either,'筛选面板重新添加恢复默认关系');
@@ -126,10 +122,9 @@ try {
   const directed = (keys,how) => keys.filter(k=>
     pair[how==='all'?'every':'some'](person=>person.owners.includes(row(k)[1])));
   await open();
-  const director = panel.locator('[data-fx-field="director"]');
   for (const person of pair) {
-    await director.getByRole('searchbox').fill(person.name);
-    await director.locator('.fxMatches').getByText(person.text,{exact:true}).click();
+    const directors = await lookup(page,'director',person.name);
+    await directors.filter({hasText:person.text}).click();
   }
   await mode(panel,'director','any');
   await change(panel,'director','all');
@@ -162,7 +157,7 @@ try {
   await addType(page,'海报');
   await check(assets('海报'),'任一演员与海报交集');
   await open();
-  await panel.locator('input[name="type"][value="预览片段"]').check();
+  await toggleValue(page,'type','预览片段');
   await mode(panel,'type',null);
   await apply();
   assert.equal(await actor.inputValue(),'any');

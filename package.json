@@ -20,7 +20,7 @@
     "benchmark": "node tests/benchmark.mjs",
     "check": "npm test && npm run test:properties && npm run build && npm run test:e2e && npm run test:batch && npm run test:clips && npm run test:interaction",
     "test:csv": "node tests/csv-reader.mjs && node tests/csv-search.mjs",
-    "test:interaction": "node tests/season-selection.mjs && node tests/precise-panel.mjs && node tests/numeric-ranges.mjs && node tests/cover-art.mjs && node tests/export-fields.mjs && node tests/playlist.mjs && node tests/field-search.mjs && node tests/actor-relation.mjs && node tests/relations.mjs && npm run test:csv && node tests/public-demo.mjs",
+    "test:interaction": "node tests/season-selection.mjs && node tests/precise-panel.mjs && node tests/filter-builder.mjs && node tests/numeric-ranges.mjs && node tests/cover-art.mjs && node tests/export-fields.mjs && node tests/playlist.mjs && node tests/field-search.mjs && node tests/actor-relation.mjs && node tests/relations.mjs && npm run test:csv && node tests/public-demo.mjs",
     "test:local": "node tests/local-features.mjs"
   },
   "devDependencies": {

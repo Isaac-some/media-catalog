@@ -132,6 +132,7 @@ const clean = () => ({
   fx: {},
   actorNames: [],
   words: [],
+  filterHints: [],
   parseError: '',
   inventory: false,
   episodeAll: false,

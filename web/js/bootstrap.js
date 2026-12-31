@@ -34,6 +34,7 @@
     'query',
     'episode-review',
     'episodes',
+    'filter-builder',
     'player',
     'csv-reader',
     'csv-search',

@@ -73,6 +73,8 @@ function termsFor(s) {
   if (s.fmt) add('fmt', s.fmt.toUpperCase());
   a.push(...vfTerms(s));
   return normalizedTerms(uniqueTerms(a).map(t => {
+    const hint = s.filterHints?.find(h=>h.id===termId(t));
+    if (hint) t = {...t,comparison:hint.comparison,roleOwner:hint.roleOwner};
     if ((t.key === 'person' && s.actorAny) || (t.key === 'role' && s.roleAny))
       return { ...t, relation: 'any' };
     const item = fxCache?.byKey.get(t.key);

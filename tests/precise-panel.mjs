@@ -1,4 +1,5 @@
 // Test via an external preview URL or exercise both deployment modes in memory.
+import { filterRow, lookup } from './test-search.mjs';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {chromium} from 'playwright';
@@ -15,16 +16,19 @@ async function run(browser, url) {
   const api = await page.evaluate(() => window.catalogApi);
   const open = () => page.locator('#main [data-act="filter"]').click();
   const panel = page.locator('#filters');
-  const field = panel.locator('#preciseField'), input = panel.locator('#preciseInput');
-  const options = panel.locator('#preciseOptions [data-index]');
+  const actors = filterRow(page,'person');
+  const input = actors.locator('input[data-lookup]');
+  const options = page.locator('#preciseOptions [data-index]');
   const actorMode = panel.locator('[data-relation=person]').first();
   const apply = () => panel.locator('button[type="submit"]').click();
   const reset = () => panel.locator('[data-act=vfReset]').click();
   const add = async (key, text, name = text) => {
-    await field.selectOption(key);
-    await input.fill(text);
-    await options.getByText(name,{exact:true}).first().click();
-    assert.equal(await input.inputValue(), '');
+    const results = await lookup(page,key,text);
+    await results.getByText(name,{exact:true}).first().click();
+    const row = filterRow(page,key === 'tmdb' ? 'show' : key);
+    assert.equal(await row.locator('input[data-lookup]').inputValue(), '');
+    assert.ok((await row.locator('[data-precise-remove]').allTextContents()).some(label => label.includes(name)),
+      key+' 选中后应显示 '+name);
   };
   const query = page.locator('#q');
   const total = () => page.evaluate(() => resultScope().total);
@@ -51,7 +55,7 @@ async function run(browser, url) {
   await open();
   await panel.locator('[data-precise-convert][data-field=person]').click();
   assert.equal(await panel.locator('#preciseKeywords').innerText(), '');
-  assert.match(await panel.locator('#preciseChips').innerText(), /秦昊/);
+  assert.match(await actors.locator('[data-precise-remove]').innerText(), /秦昊/);
   await reset();
   assert.match(await panel.locator('#preciseKeywords').innerText(), /秦昊/);
   await panel.locator('[data-precise-convert][data-field=person]').click();
@@ -75,12 +79,11 @@ async function run(browser, url) {
   await panel.locator('[data-precise-remove]').filter({hasText:'林鹏'}).click();
   assert.equal(await actorMode.count(), 0);
   await reset();
-  assert.equal(await panel.locator('#preciseChips').innerText(), '');
-  await field.selectOption('person');
-  await input.fill('张');
-  await panel.locator('#preciseMore').waitFor();
+  assert.equal(await panel.locator('.filterRow').count(), 0);
+  await lookup(page,'person','张');
+  await page.locator('#preciseMore').waitFor();
   assert.equal(await options.count(), 10);
-  await panel.locator('#preciseMore').click();
+  await page.locator('#preciseMore').click();
   await options.nth(19).waitFor();
   assert.equal(await options.count(), 20);
   assert.equal(suggestions.some(p => p.get('q') === '张' && p.get('offset') === '10'), api);

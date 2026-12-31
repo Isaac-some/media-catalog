@@ -1,0 +1,149 @@
+// Exercise the actual dialog on the demo catalog, including edits across separate visits.
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { chromium } from 'playwright';
+import { createApp } from '../server/index.mjs';
+import { applyFilters, ensureField, filterRow, lookup, openFilters, toggleValue } from './test-search.mjs';
+
+async function run(browser, url) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 820 } });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.setDefaultTimeout(6000);
+  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  await page.locator('#main .showCard').first().waitFor({ timeout: 30000 });
+  const panel = page.locator('#filters');
+  const row = key => filterRow(page, key);
+  const tags = key => row(key).locator('[data-precise-remove]');
+  const open = () => openFilters(page);
+  const reset = () => panel.locator('[data-act=vfReset]').click();
+  const drop = key => row(key).locator('[data-drop-row]').click();
+  const select = async (key, text, name = text) => {
+    const options = await lookup(page, key, text);
+    await options.getByText(name, { exact: true }).first().click();
+  };
+  const total = () => page.evaluate(() => resultScope().total);
+  const keys = () => page.evaluate(() => [...resultScope().keys].sort());
+  const estimate = async () => Number((await panel.locator('#filterCount strong').innerText()).replaceAll(',', ''));
+  const apply = async () => {
+    const expected = await estimate();
+    await applyFilters(page);
+    await panel.waitFor({ state: 'hidden' });
+    assert.equal(await total(), expected, '预估数量须与应用后可导出结果一致');
+    return expected;
+  };
+  const all = await total();
+  await open();
+  const fieldMenu = panel.locator('#addFilter');
+  const fieldOption = key => panel.locator('[data-add-field="' + key + '"]');
+  await fieldMenu.click();
+  await panel.locator('#fieldSearch').fill('演员');
+  assert.equal(await fieldOption('year').count(), 0);
+  await fieldOption('person').click();
+  await select('person', '张颂文');
+  await fieldMenu.click();
+  assert.equal(await fieldOption('person').getAttribute('aria-pressed'), 'true');
+  await fieldOption('person').click();
+  assert.equal(await row('person').count(), 1);
+  assert.ok(await row('person').locator('[data-lookup]').evaluate(el => el === document.activeElement));
+  assert.equal(await tags('person').innerText(), '张颂文');
+  await row('person').locator('[data-select-field]').click();
+  await fieldOption('show').click();
+  assert.equal(await row('person').count(), 0);
+  await select('show', '狂飙');
+  const showCount = await estimate();
+  assert.ok(showCount > 0 && showCount < all);
+  await drop('show');
+  assert.equal(await panel.locator('.filterRow').count(), 0);
+  assert.equal(await estimate(), all);
+  await select('show', '狂飙');
+  await panel.locator('[data-act=close]').click();
+  assert.equal(await total(), all, '关闭未应用的面板不能修改结果');
+  await open();
+  assert.equal(await panel.locator('.filterRow').count(), 0);
+
+  await toggleValue(page, 'quality', '4K');
+  await panel.locator('#complete').check();
+  assert.ok(await estimate() < all);
+  await drop('quality');
+  assert.equal(await panel.locator('#complete').count(), 0);
+  assert.equal(await apply(), all);
+  assert.equal(await page.evaluate(() => st.complete), false);
+
+  await open();
+  await ensureField(page, 'year');
+  const op = panel.locator('#yearOp'), min = panel.locator('#year'), max = panel.locator('#yearMax');
+  await op.selectOption('≤');
+  await min.fill('2015');
+  const early = await apply();
+  assert.ok(early > 0 && early < all);
+  await open();
+  assert.equal(await op.inputValue(), '≤');
+  assert.equal(await min.inputValue(), '2015');
+  await op.selectOption('区间');
+  assert.equal(await min.inputValue(), '');
+  assert.equal(await max.inputValue(), '2015');
+  assert.equal(await estimate(), early);
+  await op.selectOption('≤');
+  assert.equal(await min.inputValue(), '2015');
+  assert.equal(await apply(), early);
+
+  await open();
+  await reset();
+  await select('show', '狂飙');
+  for (const [key, value, name] of [
+    ['role', 'Wen Song'], ['episodeTitle', '玫瑰的名字（一）'], ['tmdb', '1396', '绝命毒师'],
+  ]) {
+    await select(key, value, name);
+    assert.match(await panel.locator('#vfError').innerText(), /片名/);
+    assert.deepEqual(await tags('show').allInnerTexts(), ['狂飙'], '不能自动改写或扩大已选片名');
+    assert.equal(await tags(key).count(), 0);
+    await drop(key);
+  }
+  assert.equal(await apply(), showCount);
+
+  // Compare with the union of two independent queries, rather than baking in sample totals.
+  const singleRole = async name => {
+    await open();
+    await reset();
+    await select('role', name);
+    assert.ok(await apply() > 0);
+    return keys();
+  };
+  const wen = await singleRole('Wen Song');
+  const gao = await singleRole('Gao Qiqiang');
+  await page.setViewportSize({ width: 390, height: 720 });
+  await open();
+  await select('role', 'Wen Song');
+  const mode = panel.locator('[data-relation=role]');
+  assert.equal(await mode.inputValue(), 'all');
+  assert.equal(await estimate(), 0);
+  await mode.selectOption('any');
+  assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1), '窄屏面板不能横向溢出');
+  await apply();
+  assert.deepEqual(await keys(), [...new Set([...wen, ...gao])].sort());
+  await open();
+  assert.equal(await mode.inputValue(), 'any');
+  await tags('role').filter({ hasText: 'Wen Song' }).click();
+  assert.deepEqual(await tags('show').allInnerTexts(), ['狂飙'], '删除角色应同步移除其带出的片名');
+  await apply();
+  assert.deepEqual(await keys(), gao);
+  assert.deepEqual(errors, []);
+  console.log(url, '✓ 字段编辑与取消、命中预估、版本清理、年份切换、片名冲突、跨次追加角色和窄屏');
+  await page.close();
+}
+
+const target = process.env.BASE_URL || process.argv[2];
+const browser = await chromium.launch({ channel: 'chrome' });
+try {
+  if (target) await run(browser, target);
+  else for (const api of [false, true]) {
+    const server = createApp({ api });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    try { await run(browser, 'http://127.0.0.1:' + server.address().port + '/'); }
+    finally { server.close(); server.closeAllConnections(); }
+  }
+} finally {
+  await browser.close();
+}

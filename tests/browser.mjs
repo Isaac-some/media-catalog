@@ -1,5 +1,5 @@
 // Exercise the deployed subdirectory and the development server through the same UI.
-import { applyFilters, openLookup, selectFilters } from './test-search.mjs';
+import { applyFilters, enumOptions, filterRow, openLookup, selectFilters, toggleValue } from './test-search.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
@@ -123,7 +123,7 @@ async function testSite(url, api) {
   await click('home');
   const candidates=await openLookup(page,'person','张颂文');
   await candidates.filter({hasText:'张颂文'}).first().click();
-  assert.match(await first('#preciseChips').innerText(),/张颂文/);
+  assert.match(await filterRow(page,'person').locator('[data-precise-remove]').innerText(),/张颂文/);
   assert.equal(requests.some(x=>x.includes('/api/suggest?')),api);
   await applyFilters(page);
   assert.match(await first('#appliedTerms').innerText(),/张颂文/);
@@ -168,8 +168,13 @@ async function testSite(url, api) {
   assert.doesNotMatch(await first('.reviewBody').innerText(),/1080p|全季/);
   assert.match(await first('.epEvidence').innerText(),/张颂文.*集演员表/);
   await click('filter');
-  assert.deepEqual(await page.locator('[name=quality]').evaluateAll(list=>list.map(el=>el.value)),['4K']);
+  const qualityOptions=await enumOptions(page,'quality');
+  assert.deepEqual(await qualityOptions.locator('[data-value]').evaluateAll(list=>list.map(el=>el.dataset.value)),['4K']);
+  assert.equal(await qualityOptions.locator('[data-value="4K"]').getAttribute('aria-pressed'),'true');
   assert.equal(await page.locator('#complete').count(),0);
+  await page.keyboard.press('Escape');
+  await qualityOptions.waitFor({state:'hidden'});
+  assert.ok(await page.locator('#filters').isVisible(),'按一次 Escape 只收起清晰度选项');
   await page.keyboard.press('Escape');
   await first('.resourceLine .filePick').click();
   assert.deepEqual(await selectedIds(),['V0005']);
@@ -510,7 +515,7 @@ async function testSite(url, api) {
   assert.deepEqual(await pageKeys(),homeKeys);
   assert.equal(await bulk.getAttribute('aria-checked'),'false');
   await click('filter');
-  await first('#filters input[name="type"][value="预览片段"]').check();
+  await toggleValue(page,'type','预览片段');
   await hiddenDirectory();
   await first('#filters button[type="submit"]').click();
   assert.equal(await hits(),100);

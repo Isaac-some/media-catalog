@@ -1,4 +1,5 @@
 // Exercise the form, then compare its hits and exports to independent source-file filters.
+import { ensureField, filterRow, lookup } from './test-search.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chromium } from 'playwright';
@@ -41,13 +42,15 @@ try {
   };
 
   await open();
+  await ensureField(page,'width');
+  await ensureField(page,'height');
   for (const [fieldName,value] of Object.entries({width:1280,widthMax:1920,height:720,heightMax:1080}))
     await fill(fieldName,value);
   await apply();
   await matches(({w,h})=>w>=1280 && w<=1920 && h>=720 && h<=1080);
   await open();
-  assert.deepEqual(await page.locator('.vfDims input').evaluateAll(list=>list.map(el=>el.value)),
-    ['1280','1920','720','1080']);
+  for (const [id,value] of Object.entries({width:1280,widthMax:1920,height:720,heightMax:1080}))
+    assert.equal(await field(id).inputValue(),String(value),id+' 重开后保留数值');
   await fill('width',1921);
   await invalid(/宽度.*最小值不能大于最大值/);
   await fill('width',1920);
@@ -72,13 +75,14 @@ try {
   assert.equal(await field('op').inputValue(),'>');
   assert.equal(await field('hOp').inputValue(),'<');
   await reset();
+  assert.equal(await page.locator('#filters .filterRow').count(),0);
   await apply();
   assert.deepEqual(await hits(),original);
   console.log('✓ 原件尺寸上下界、等值、单边、严格比较、重置和导出范围');
 
   await open();
   const year = page.locator('[data-fx-range="year"]');
-  if (!(await year.first().isVisible())) await page.locator('#fxMore summary').click();
+  await ensureField(page,'year');
   await year.first().fill('2023');
   await year.last().fill('2022');
   await invalid(/年份.*最小值不能大于最大值/);
@@ -92,9 +96,9 @@ try {
     (x.isNode ? [x] : shownUses(x).map(use=>use.node)).map(n=>n.show.date.slice(0,4))))].sort());
   assert.deepEqual(years,['2022','2023']);
   await open();
-  if (!(await year.first().isVisible())) await page.locator('#fxMore summary').click();
   assert.deepEqual(await year.evaluateAll(inputs=>inputs.map(el=>el.value)), ['2022','2023']);
   for (const key of ['rating','runtime','episodes']) {
+    await ensureField(page,key);
     const input = page.locator('[data-fx-range="'+key+'"]');
     await input.first().fill('8');
     await input.last().fill('7');
@@ -105,26 +109,27 @@ try {
   console.log('✓ 年份全闭区间、评分、片长和总集数共用边界校验');
   await reset();
   const add = async (key, term, label = term) => {
-    await field('preciseField').selectOption(key);
-    await field('preciseInput').fill(term);
-    await field('preciseOptions').getByText(label,{exact:true}).first().click();
+    const options = await lookup(page,key,term);
+    await options.getByText(label,{exact:true}).first().click();
   };
   await add('person','张颂文');
   await add('show','狂飙');
   await add('season','1','第1季');
   await add('episode','1','第1集');
+  for (const key of ['width','height','year']) await ensureField(page,key);
   await fill('width',3840);
   await fill('widthMax',4000);
   await fill('heightMax',2160);
-  if (!(await year.first().isVisible())) await page.locator('#fxMore summary').click();
   await year.first().fill('2023');
   await year.last().fill('2023');
   await apply();
   assert.deepEqual(await hits(),['T0117','T0118','V0001']);
   await open();
-  assert.match(await field('preciseChips').innerText(),/张颂文[\s\S]*狂飙[\s\S]*第1季[\s\S]*第1集/);
+  for (const [key,text] of Object.entries({person:'张颂文',show:'狂飙',season:'第1季',episode:'第1集'})) {
+    const chip = filterRow(page,key).locator('[data-precise-remove]');
+    assert.ok((await chip.innerText()).includes(text),key+' 重开后须保留 '+text);
+  }
   assert.equal(await field('widthMax').inputValue(),'4000');
-  if (!(await year.first().isVisible())) await page.locator('#fxMore summary').click();
   await year.first().fill('2022');
   await year.last().fill('2022');
   await apply();

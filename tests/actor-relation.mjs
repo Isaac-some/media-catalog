@@ -1,6 +1,6 @@
 // BASE_URL can target the same sample catalog hosted under a subdirectory.
 // Derive expected groups and export rows from independent single-actor searches.
-import { addType, applyFilters, openFilters, selectFilters } from './test-search.mjs';
+import { addType, applyFilters, lookup, openFilters, selectFilters } from './test-search.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chromium } from 'playwright';
@@ -36,10 +36,9 @@ try {
   };
   const addActors = async names => {
     await openFilters(page);
-    await page.locator('#preciseField').selectOption('person');
     for (const name of names) {
-      await page.locator('#preciseInput').fill(name);
-      await page.locator('#preciseOptions [data-field="person"]').getByText(name,{exact:true}).first().click();
+      const options = await lookup(page,'person',name);
+      await options.getByText(name,{exact:true}).first().click();
     }
     await applyFilters(page);
   };
@@ -202,11 +201,8 @@ try {
   await onlyGuests();
   assert.ok((await scope()).total > 0);
   await openFilters(page);
-  if (!await page.locator('#fxMore').evaluate(el=>el.open))
-    await page.locator('#fxMore summary').click();
-  const director = page.locator('#filters [data-fx-field="director"]');
-  await director.getByRole('searchbox').fill('来牧宽');
-  await director.locator('.fxMatches').getByText('单集导演 · 来牧宽',{exact:true}).click();
+  const directors = await lookup(page,'director','来牧宽');
+  await directors.filter({hasText:'单集导演 · 来牧宽'}).click();
   await applyFilters(page);
   await mode('any');
   assert.equal(await page.locator('#appliedTerms [data-field^="fx_director_"]').count(),1);

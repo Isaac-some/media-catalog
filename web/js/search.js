@@ -50,14 +50,19 @@ function applyBar(terms) {
   if (!terms.length) return search('', 'blank');
   searchTerms(terms, st.sort);
 }
-function eraseChip(i) {
-  const actors = relationGroups(draft).get('person');
+function withoutTerm(terms,i) {
+  const actors = relationGroups(terms).get('person');
   const removeLead = i === actors?.indices[0] && actors.mode === 'all';
-  draft.splice(i, 1);
-  draft = normalizedTerms(draft);
-  if (removeLead || !relationGroups(draft).has('person')) draft = draft.filter((t) => t.key !== 'guest');
-  if (draft.some(t => t.key === 'sameEpisode') && !(vfPlan(draft)?.actorNames?.length > 1))
-    draft = draft.filter(t => t.key !== 'sameEpisode');
+  let next = normalizedTerms(terms.filter((_,index)=>index!==i));
+  if (removeLead || !relationGroups(next).has('person')) next = next.filter(t=>t.key!=='guest');
+  if (next.some(t=>t.key==='sameEpisode') && !(vfPlan(next)?.actorNames?.length > 1))
+    next = next.filter(t=>t.key!=='sameEpisode');
+  if (!next.some(t=>t.key==='quality' || t.key==='edition' || (t.key==='type' && t.text==='正片')))
+    next = next.filter(t=>t.key!=='complete');
+  return next;
+}
+function eraseChip(i) {
+  draft = withoutTerm(draft,i);
   applyBar(draft);
 }
 function initBar() {

@@ -1,5 +1,6 @@
 // BASE_URL may point at an existing local server or a deployed subdirectory.
 // Without a URL, start a temporary server with the public demo data.
+import { toggleValue } from './test-search.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chromium } from 'playwright';
@@ -150,7 +151,7 @@ try {
   await checkScope([]);
   await page.locator('#main [data-act="filter"]').click();
   const pair = ['海报','预览片段'];
-  for (const name of pair) await page.locator('#filters input[name="type"][value="'+name+'"]').check();
+  for (const name of pair) await toggleValue(page,'type',name);
   await page.locator('#filters button[type="submit"]').click();
   await checkScope(pair);
   await tab('海报').click();

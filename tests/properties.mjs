@@ -1,6 +1,6 @@
 // These checks use the application scripts loaded by Chrome, not a test copy of
 // the search engine. Expectations come from the original lists of owners/usages.
-import { applyFilters, openFilters } from './test-search.mjs';
+import { applyFilters, ensureField, openFilters } from './test-search.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chromium } from 'playwright';
@@ -420,8 +420,7 @@ async function checkOffline(page,base) {
   assert.equal(await page.locator('#side *').count(),0);
   assert.equal(await page.evaluate(()=>resultScope().total),size);
   await openFilters(page);
-  if (!await page.locator('#fxMore').evaluate(el=>el.open))
-    await page.locator('#fxMore summary').click();
+  await ensureField(page,'year');
   const bounds = page.locator('[data-fx-range="year"]');
   assert.equal(await bounds.count(),2);
   for (const input of await bounds.all()) await input.fill('2020');
