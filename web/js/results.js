@@ -1,6 +1,10 @@
 'use strict';
 function emptyReason(total) {
   if (st.parseError) return esc(st.parseError);
+  const csv = st.words.find(w => w.term.key === 'csv');
+  if (csv && !available.length)
+    return csv.term.matched ? '所选列与其他检索条件没有共同结果。可调整筛选条件，或点「CSV 检索」更换列。'
+      : '所选列在当前资源库中没有匹配项。请点「CSV 检索」核对数据列和检索字段。';
   const missing = st.words.find(w => w.term.unmatched);
   if (missing) return '没有匹配的' + esc(termKinds[missing.term.key]) + '。可移除字段限制，直接输入关键词搜索。';
   if (st.complete) return '没有符合整剧或整季要求的正片。取消完整性筛选即可查看部分达标的集。';

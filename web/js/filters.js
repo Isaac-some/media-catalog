@@ -14,7 +14,7 @@ function vfTerms(s) {
   return ts.concat(fxTerms(s.fx));
 }
 function vfPlan(terms) {
-  const isWord = (t) => t.key === 'keyword' || t.exactField || t.unmatched;
+  const isWord = (t) => t.key === 'keyword' || t.key === 'csv' || t.exactField || t.unmatched;
   const words = [];
   const core = terms.filter((t) => !isWord(t) && !vfKeys.includes(t.key) && !t.key.startsWith('fx_'));
   // 候选已携带作品标识，不能再用片名反查，否则同名剧、电影会串在一起。

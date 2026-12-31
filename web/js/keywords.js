@@ -1,5 +1,6 @@
 'use strict';
 const termKinds = {
+  csv: 'CSV',
   keyword: '关键词',
   quality: '清晰度',
   edition: '特殊格式',
@@ -95,6 +96,7 @@ function searchTerms(terms, sort = '默认顺序', raw = termText(terms)) {
   search(raw, p, sort);
 }
 const singleTerm = new Set([
+  'csv',
   'season',
   'episode',
   'year',
@@ -219,12 +221,16 @@ function textRows(value, matches = keywordIndex.match(qnorm(value))) {
     ['show', 'person', 'role', 'episodeTitle', 'genre'].includes(r.key) || r.owners);
 }
 function compileWord(term, canOpenWork = false) {
+  if (term.key === 'csv') return { term, ...term.targets };
   const rows = term.unmatched ? [] : term.exactField
     ? textRows(term.text).filter(t => t.key === term.key && t.forms.includes(qnorm(term.text)))
     : textRows(term.text);
   // 唯一匹配时仍提供人物片单或作品详情。其余情况使用下方的多字段归属。
   if (rows.length === 1 && rows[0].key === 'person') return { term, person: rows[0].text };
   if (canOpenWork && rows.length === 1 && rows[0].key === 'show') return { term, title: rows[0].identity };
+  return { term, ...wordTargets(rows) };
+}
+function wordTargets(rows) {
   const owners = new Set(), cast = new Map(), works = new Set();
   for (const row of rows) {
     for (const id of row.refs) works.add(id);
@@ -237,11 +243,12 @@ function compileWord(term, canOpenWork = false) {
     } else if (row.key === 'episodeTitle') owners.add(row.identity);
     else for (const id of row.owners || row.refs) owners.add(id);
   }
-  return { term, owners, cast, works };
+  return { owners, cast, works };
 }
 function wordMatches(word, n, use) {
   // 唯一人名或片名已经交给作品和演员条件，不能再次放宽。
   if (word.person || word.title) return true;
+  if (word.files) return !!use && word.files.has(use.id);
   const { owners, cast } = word;
   if (owners.has(n.show.key) || owners.has(n.key) || (n.lv === 2 && owners.has(n.parent.key))) return true;
   return cast.get(n.show.key)?.some((actor) => actorMatch(n, use, actor)) || false;

@@ -33,6 +33,8 @@
     'episode-review',
     'episodes',
     'player',
+    'csv-reader',
+    'csv-search',
     'start',
     'playlist',
   ];

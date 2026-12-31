@@ -517,6 +517,8 @@ function initBar() {
         return addTerm(draft.slice(), id);
       case 'draftOpen':
         return stageInput();
+      case 'draftCsv':
+        return openCsvSearch();
     }
   });
   bar.addEventListener('focusout', () =>
