@@ -45,12 +45,19 @@ try {
   const upload = text => modal.locator('#csvFile').setInputFiles({
     name:'csv-probe.csv',mimeType:'text/csv',buffer:Buffer.from(text),
   });
-  const confirm = async (kind, col = 0) => {
-    await column.selectOption(String(col));
-    await field.selectOption(kind);
+  const submit = async () => {
     await apply.click();
     await modal.waitFor({state:'hidden'});
     assert.equal(await chip.count(),1,'整列合并为一个可移除条件');
+  };
+  const mapping = async (expected, label) => {
+    assert.equal(await field.inputValue(),expected,label);
+    assert.equal(await apply.isDisabled(),!expected,label);
+  };
+  const confirm = async (kind, col = 0) => {
+    await column.selectOption(String(col));
+    await field.selectOption(kind);
+    await submit();
   };
   const importList = async (kind, values) => {
     await open();
@@ -86,7 +93,6 @@ try {
   const movie = await reference('片名：教父');
   const actor = await reference('演员：张颂文');
   const brando = await reference('演员：马龙·白兰度');
-  const fuzzyMovie = await reference('关键词：教父');
   const episode = await reference('集名：指导组入驻京海调查');
   const namesake = await reference('集名：教父');
   const both = [...drama,...movie];
@@ -96,6 +102,30 @@ try {
   await open();
   assert.ok(await header.isChecked());
   assert.ok(await apply.isDisabled());
+  const fields = {show:'片名',person:'演员',role:'角色',episodeTitle:'集名',
+    file:'原件编号',work:'作品号',tmdb:'TMDB 编号',imdb:'IMDb 编号'};
+  const near = ['演员名','演员 ',' 演员','演 员','剧名','actor','TMDB编号','tmdb 编号','IMDB 编号','关键词'];
+  const labels = [...Object.values(fields),...near];
+  await upload(labels.join(',')+'\n'+labels.map(()=>'教父').join(','));
+  await column.waitFor();
+  const options = await field.locator('option').evaluateAll(items=>items.map(o=>o.value).filter(Boolean));
+  assert.deepEqual(options.sort(),Object.keys(fields).sort(),'CSV 仅提供 8 个精确检索字段');
+  for (const [i,label] of labels.entries()) {
+    await column.selectOption(String(i));
+    await mapping(Object.keys(fields)[i] || '',JSON.stringify(label));
+  }
+  await field.selectOption('show');
+  await mapping('show','手动指定片名后可以提交');
+  await column.selectOption('8');
+  await mapping('','切换至未识别列时不保留上次手动映射');
+  await column.selectOption('1');
+  await mapping('person','回到逐字一致的表头时自动匹配');
+  await header.uncheck();
+  await mapping('','未声明表头时不能按首行自动匹配');
+  await header.check();
+  await mapping('person','恢复首行表头后重新识别');
+  console.log('✓ 8 个标准表头逐字匹配，别名、空格和大小写差异均要求手动映射');
+
   await upload('\uFEFF备注,片名,演员\r\n"唐人街,探案",狂飙,张颂文\r\n' +
     '"第一行\r\n""第二行""",教父,教父\r\n绝命毒师, 狂飙 ,张颂文\r\n门徒,,\r\n');
   await column.selectOption('1');
@@ -104,7 +134,8 @@ try {
   const summary = await modal.locator('#csvSummary').innerText();
   for (const re of [/有效\s*2\b/, /空值\s*1\b/, /重复\s*1\b/])
     assert.match(summary,re);
-  await confirm('show',1);
+  await mapping('show');
+  await submit();
   await check(294,both);
 
   const action = key => page.locator('[data-act="'+key+'"]:visible').first().click();
@@ -147,13 +178,33 @@ try {
   await open();
   await upload('狂飙,门徒\n教父,绝命毒师');
   await header.uncheck();
-  await confirm('show');
+  await column.selectOption('0');
+  await mapping('','没有表头时必须手动映射');
+  await field.selectOption('show');
+  await submit();
   await check(294,both);
+  await open();
+  await column.waitFor();
+  assert.equal(await header.isChecked(),false);
+  await mapping('show','再次打开时保留已应用的手动映射');
+  await field.selectOption('person');
+  await modal.getByText('取消',{exact:true}).click();
+  await check(294,both);
+  await open();
+  await column.waitFor();
+  await mapping('show','取消更改后重新打开仍为片名');
+  await modal.getByText('取消',{exact:true}).click();
   await page.locator('#clearQ').click();
   assert.equal(await chip.count(),0);
   assert.ok(await page.locator('#side').isHidden());
-  await importList('keyword',['颂文','教父']);
-  await check(314,[...actor,...fuzzyMovie]); // 包含《教父2》和其他作品中含「教父」的集名。
+  await importList('person',[' 张颂文 ','颂文','教父','3084','马龙白兰度','马龙· 白兰度']);
+  await check(305,actor); // 3084 是《教父》演员马龙·白兰度的编号，不是姓名。
+  await home();
+  await importList('show',[' 教父 ','狂','狂 飙','张颂文','tv_210757']);
+  await check(4,movie);
+  await home();
+  await importList('role',['Gao Qiqiang','don vito corleone','Don  Vito Corleone']);
+  await check(290,drama);
   await home();
   await importList('role',['Gao Qiqiang','Don Vito Corleone']);
   await check(294,both);
@@ -161,9 +212,9 @@ try {
   await importList('episodeTitle',['指导组入驻京海调查','教父']);
   await check(7,[...episode,...namesake]); // 另有一集也叫《教父》，不应带出同名电影。
   await home();
-  await importList('file',['T0117','B0565','T011','教父']);
+  await importList('file',['T0117','B0565','T011','t0118','教父']);
   await check(2,['["T0117","tv_210757_1_1","剧照"]','["B0565","tv_1396_1_1","剧照"]']);
-  console.log('✓ 无表头首行保留，模糊词、角色、集名、原件编号按字段查找');
+  console.log('✓ 无表头首行保留，手动映射取消不覆盖，数据仅忽略首尾空白，不接受部分值或跨字段命中');
 
   await home();
   await search('海报');
@@ -187,7 +238,7 @@ try {
     await check(4,movie);
   }
   await home();
-  await importList('person',['教父']);
+  await importList('person',['颂文','教父','1086250']);
   assert.equal((await scope()).total,0);
   await page.getByText('所选列在当前资源库中没有匹配项',{exact:false}).first().waitFor();
   console.log('✓ 已有条件、宽表选列、演员名单合并、三种编号及无匹配结果均通过');

@@ -1,25 +1,11 @@
 'use strict';
 // 每个单元格只提供一个值，不把单元格内容当作搜索指令。整列是一个可移除的条件。
 const csvFields = {
-  keyword: '关键词', show: '片名', person: '演员', role: '角色', episodeTitle: '集名',
+  show: '片名', person: '演员', role: '角色', episodeTitle: '集名',
   file: '原件编号', work: '作品号', tmdb: 'TMDB 编号', imdb: 'IMDb 编号',
 };
-const csvAliases = {
-  show: /^(片名|剧名|电影名|作品名|作品名称|原名|title|originaltitle|originalname)$/,
-  person: /^(演员|演员名|演员姓名|艺人|actor|actorname|cast)$/,
-  episodeTitle: /^(集名|单集名称|episodetitle|episodename)$/,
-  role: /^(角色|角色名|role|character)$/,
-  file: /^(原件编号|文件编号|素材编号|fileid|assetid|originalid)$/,
-  work: /^(作品号|作品编号|workid|showid)$/,
-  tmdb: /^tmdb(编号|id)?$/,
-  imdb: /^imdb(编号|id)?$/,
-};
-function csvGuess(name) {
-  const key = qnorm(name).replaceAll('_', '');
-  return Object.keys(csvAliases).find(k => csvAliases[k].test(key)) || 'keyword';
-}
-const csvKey = (field, value) => ['file','work','tmdb','imdb'].includes(field)
-  ? String(value ?? '').trim().toLowerCase() : qnorm(value);
+// 表头逐字比对界面字段名。数据值仅去除首尾空白，不使用普通搜索的分词和归一化。
+const csvHeaders = new Map(Object.entries(csvFields).map(([key, name]) => [name, key]));
 
 // 精确匹配按字段查表。表由本地目录构建，文件里的其他列不参与匹配。
 const csvIndexes = new Map();
@@ -27,7 +13,7 @@ function csvIndex(field) {
   if (csvIndexes.has(field)) return csvIndexes.get(field);
   const index = new Map();
   function put(value, row) {
-    const key = csvKey(field, value);
+    const key = String(value ?? '').trim();
     if (!key) return;
     if (!index.has(key)) index.set(key, new Set());
     index.get(key).add(row);
@@ -37,6 +23,14 @@ function csvIndex(field) {
       const value = field === 'work' ? expNodeId(n) : n[field];
       if (value) put(value, { refs: [n.show.key], owners: [n.key] });
     }
+  } else if (field === 'role') {
+    // 普通候选词会合并标点不同的角色名。这里直接读取作品名单中的完整角色名。
+    for (const work of works) {
+      const row = { refs: [work.key] };
+      for (const node of work.deep) {
+        if (node.isNode) for (const actor of castOf(node)) put(actor.role, row);
+      }
+    }
   } else {
     for (const row of keywordIndex.groups.get(field) || []) {
       if (field === 'show') {
@@ -45,7 +39,11 @@ function csvIndex(field) {
       else if (field === 'episodeTitle') {
         put(row.text, row);
         put(imdbOf(row.node).标题, row);
-      } else for (const name of row.forms) put(name, row);
+      } else if (field === 'person') {
+        put(row.text, row);
+        // 演员候选含身份编号，编号不能作为演员姓名命中。
+        for (const name of row.alias) if (name !== row.identity) put(name, row);
+      }
     }
   }
   csvIndexes.set(field, index);
@@ -53,12 +51,12 @@ function csvIndex(field) {
 }
 
 async function csvLookup(values, field, current) {
-  const index = field === 'keyword' ? null : csvIndex(field);
+  const index = csvIndex(field);
   const hits = new Set(), misses = [];
   let matched = 0, done = 0;
-  for (const [key, value] of values) {
-    const found = index ? index.get(key) : textRows(value);
-    if (found && (found.size || found.length)) {
+  for (const value of values) {
+    const found = index.get(value);
+    if (found) {
       matched++;
       for (const row of found) hits.add(row);
     } else if (misses.length < 6) misses.push(value);
@@ -78,10 +76,10 @@ function openCsvSearch() {
   const pending = input.value.trim();
   const base = mergeTerms(draft.filter(t => t.key !== 'csv'), pending ? typedTerms(pending) : []);
   const options = Object.entries(csvFields).map(([key, name]) =>
-    '<option value="' + key + '">' + name + (key === 'keyword' ? '（模糊匹配）' : '（精确匹配）') + '</option>').join('');
+    '<option value="' + key + '">' + name + '</option>').join('');
   openPanel('csvDialog', head('CSV 批量检索') +
     '<div class="mBody">' +
-    '<p class="csvIntro">从表格中选一列，每行一个检索值。匹配任一值即可，重复结果只显示一次。</p>' +
+    '<p class="csvIntro">选择一列，按对应字段精确检索。每行一个值，匹配任一值即可。</p>' +
     '<input id="csvFile" type="file" accept=".csv,text/csv" aria-label="选择 CSV 文件" hidden>' +
     '<button type="button" id="csvChoose">' + ic('Table2', 24) +
     '<span><b id="csvName">点击选择或拖入 CSV 文件</b><small id="csvInfo">支持 UTF-8、GB18030，文件最大 10 MB</small></span>' +
@@ -90,7 +88,8 @@ function openCsvSearch() {
     '<button id="csvTemplate" class="textBtn" type="button">' + ic('Download',14) + '下载示例 CSV</button></div>' +
     '<div id="csvConfig" hidden><div class="csvSelectors">' +
     '<label>选择数据列<select id="csvColumn"></select></label>' + ic('ArrowRight',17) +
-    '<label>检索字段<select id="csvField">' + options + '</select></label></div>' +
+    '<label>检索字段<span id="csvMapping" aria-live="polite"></span>' +
+    '<select id="csvField" required aria-describedby="csvSummary"><option value="" disabled>请选择对应字段</option>' + options + '</select></label></div>' +
     '<div class="csvPreviewTitle"><b>数据预览</b><span id="csvRange"></span></div>' +
     '<div id="csvPreview"></div><div id="csvSummary" role="status"></div></div>' +
     '<p id="csvError" role="alert"></p>' +
@@ -100,8 +99,8 @@ function openCsvSearch() {
 
   const picker = $('#csvFile'), choose = $('#csvChoose'), header = $('#csvHeader'),
     column = $('#csvColumn'), field = $('#csvField'), apply = $('#csvApply'), error = $('#csvError'),
-    summary = $('#csvSummary'), preview = $('#csvPreview'), config = $('#csvConfig');
-  let source, rows, width, task = 0, term, manualField = false;
+    summary = $('#csvSummary'), preview = $('#csvPreview'), config = $('#csvConfig'), mapping = $('#csvMapping');
+  let source, rows, width, task = 0, term;
   const label = i => '第 ' + (i + 1) + ' 列' + (header.checked && rows[0][i]?.trim() ? ' · ' + rows[0][i].trim().slice(0, 70) : '');
   const start = () => Number(header.checked);
   const cell = s => esc((s || '').slice(0, 120));
@@ -122,7 +121,7 @@ function openCsvSearch() {
       sample.map(row => '<tr>' + cols.map(i => '<td' + active(i) + ' title="' + cell(row[i]) + '">' +
         (cell(row[i]) || '—') + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
   }
-  async function refresh(guess) {
+  async function refresh(resetField) {
     const request = ++task;
     const current = () => request === task && picker.isConnected;
     term = null;
@@ -132,22 +131,31 @@ function openCsvSearch() {
     showTable();
     field.disabled = column.value === '';
     if (column.value === '') {
+      field.value = '';
+      mapping.textContent = '';
       summary.textContent = '选择上方的数据列，或直接点击预览表头。';
       return;
     }
     const index = +column.value;
-    if (guess) {
-      manualField = false;
-      field.value = header.checked ? csvGuess(rows[0][index]) : 'keyword';
+    const title = header.checked ? rows[0][index] : '';
+    const automatic = csvHeaders.get(title) || '';
+    if (resetField) field.value = automatic;
+    const key = field.value;
+    if (!key) {
+      mapping.textContent = '待映射';
+      const reason = !header.checked ? '文件无表头' : !title?.trim() ? '此列表头为空'
+        : '表头与支持的字段名不完全一致';
+      summary.textContent = reason + '，请手动选择对应的检索字段。';
+      return;
     }
-    const key = field.value, values = new Map();
+    mapping.textContent = automatic === key ? '自动匹配' : '手动映射';
+    const values = new Set();
     let empty = 0, repeated = 0;
     for (let i = start(); i < rows.length; i++) {
       const value = (rows[i][index] || '').trim();
-      const token = csvKey(key, value);
-      if (!token) { empty++; continue; }
-      if (values.has(token)) repeated++;
-      else values.set(token, value);
+      if (!value) { empty++; continue; }
+      if (values.has(value)) repeated++;
+      else values.add(value);
     }
     const stats = '有效 ' + nf(values.size) + ' 项 · 空值 ' + nf(empty) + ' 行 · 重复 ' + nf(repeated) + ' 行';
     summary.textContent = stats + (values.size ? ' · 正在核对…' : '');
@@ -165,11 +173,12 @@ function openCsvSearch() {
       source, index, field: key, header: header.checked, matched, targets };
     apply.disabled = false;
   }
-  function updateColumns(selected, guess) {
+  function updateColumns(selected, savedField) {
     column.innerHTML = '<option value="">请选择一列</option>' + Array.from({length:width}, (_,i) =>
       '<option value="' + i + '">' + esc(label(i)) + '</option>').join('');
     column.value = selected;
-    refresh(guess);
+    if (savedField) field.value = savedField;
+    refresh(!savedField);
   }
   async function read(file, restore) {
     const request = ++task;
@@ -190,9 +199,7 @@ function openCsvSearch() {
       $('#csvInfo').textContent = fsz(file.size) + ' · ' + nf(rows.length) + ' 行 · ' + nf(width) + ' 列';
       config.hidden = false;
       header.checked = restore?.header ?? header.checked;
-      manualField = !!restore;
-      field.value = restore?.field || 'keyword';
-      updateColumns(restore?.index ?? (width === 1 ? 0 : ''), !restore);
+      updateColumns(restore?.index ?? (width === 1 ? 0 : ''), restore?.field);
     } catch (e) {
       if (request !== task || !picker.isConnected) return;
       $('#csvInfo').textContent = '无法读取文件';
@@ -213,9 +220,9 @@ function openCsvSearch() {
     if (e.dataTransfer.files.length === 1) read(e.dataTransfer.files[0]);
     else error.textContent = '请一次拖入一个 CSV 文件。';
   };
-  header.onchange = () => { if (rows) updateColumns(column.value, !manualField); };
+  header.onchange = () => { if (rows) updateColumns(column.value); };
   column.onchange = () => refresh(true);
-  field.onchange = () => { manualField = true; refresh(false); };
+  field.onchange = () => refresh(false);
   preview.onclick = e => {
     const b = e.target.closest('[data-col]');
     if (b && b.dataset.col !== column.value) {
