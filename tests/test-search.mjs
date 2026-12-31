@@ -10,34 +10,29 @@ export const applyFilters = page => page.locator('#filters button[type="submit"]
 
 export const filterRow = (page, key) => page.locator('#filters .filterRow[data-key="' + key + '"]');
 
-// These scenarios exercise a single pair within an expression. Resolve its
-// visible line numbers each time, since removing a value renumbers the rest.
+// Find the connector between the two tags, even if other fields precede
+// them or the visual order differs from the underlying filter rows.
 export function filterRelation(page, key) {
   const lines = page.locator('#filters .filterLine[data-key="' + key + '"][data-num]');
-  const input = page.locator('#filters #logicInput');
-  const pair = async () => {
+  const entry = page.locator('#filters #logicEntry');
+  const connector = async () => {
     const ids = await lines.evaluateAll(rows => rows.map(row => row.dataset.num));
     if (ids.length === 1) return null;
     if (ids.length !== 2) throw Error(key + ' 需要一行或两行，实际有 ' + ids.length + ' 行');
-    const text = await input.inputValue();
-    const [left, right] = ids;
-    const match = text.match(new RegExp('\\b' + left + '\\s*(且|或|AND|OR)\\s*' + right + '\\b', 'i'));
-    if (!match) throw Error('找不到 ' + key + ' 的组合关系，当前表达式为 ' + text);
-    return { left, right, text, match };
+    const tags = await entry.locator('.logicTerm[data-num]').evaluateAll(els => els.map(el => el.dataset.num));
+    const [left, right] = ids.map(id => tags.indexOf(id)).sort((a, b) => a - b);
+    if (left < 0 || right !== left + 1) throw Error(key + ' 的两个条件标签应相邻');
+    return entry.locator('select[data-logic-op]').nth(left);
   };
   return {
     async current() {
-      const data = await pair();
-      if (!data) return null;
-      return /^(且|AND)$/i.test(data.match[1]) ? 'all' : 'any';
+      const op = await connector();
+      return op ? op.inputValue() : null;
     },
     async set(value) {
-      const { left, right, text, match } = await pair();
-      const group = left + (value === 'all' ? ' 且 ' : ' 或 ') + right;
-      const start = text.slice(0, match.index), end = text.slice(match.index + match[0].length);
-      // Preserve the pair's scope if a different field is also present.
-      const wrap = value === 'any' && (start || end) && !(start.endsWith('(') && end.startsWith(')'));
-      await input.fill(start + (wrap ? '(' + group + ')' : group) + end);
+      const op = await connector();
+      if (!op) throw Error(key + ' 单个条件没有关系可选');
+      await op.selectOption(value);
     },
   };
 }

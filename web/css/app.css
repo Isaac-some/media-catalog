@@ -4830,29 +4830,45 @@ dialog.vfPanel {
 .filterSort select {border:0;background:white;cursor:pointer;height:28px}
 .filterBody {padding:18px 20px;overflow:auto;overscroll-behavior:contain}
 .filterWords, .filterWords > div {display:flex;align-items:center;flex-wrap:wrap;gap:7px}
-/* 固定关系式，滚动时仍可对照下方编号。 */
-.logicEditor {padding:14px 20px 12px;background:#f7f9fd;border-bottom:1px solid var(--line);flex:none}
-.logicTop,.logicEntry,.logicTools {display:flex;align-items:center;gap:8px}
-.logicTop {margin-bottom:8px}
-.logicTop label {font-size:14px;font-weight:600}
-#logicMode {color:#536780;background:#e9eef7;font-size:12px;border-radius:4px;padding:1px 6px}
-#logicReset {margin-left:auto;color:var(--blue);font-size:13px}
-#logicReset:disabled {visibility:hidden}
-.logicEntry {border:1px solid #cad6e8;background:white;padding:4px;border-radius:7px;min-width:0}
-.logicEntry:has([aria-invalid=true]) {border-color:#d65449}
-.logicEntry:focus-within {border-color:var(--blue);box-shadow:0 0 0 3px #3562ef16}
-#filters #logicInput {flex:1;width:0;padding:0 7px;font-size:15px;line-height:30px;color:#182e59;font-variant-numeric:tabular-nums}
-#logicInput:disabled {opacity:1;-webkit-text-fill-color:var(--muted)}
-.logicTools {gap:4px}
-.logicTools button {border-radius:4px;min-width:32px;height:28px;background:#edf3ff;color:#2454c8;font-weight:550}
-.logicTools button:disabled {background:#f4f6fa;color:#8997b0}
-.logicTools button:hover:not(:disabled), .filterNum:hover {background:#dbe7ff}
-#logicHelp {display:block;margin-top:7px;font-size:12px;line-height:20px;color:var(--muted)}
-.filterLine {display:grid;grid-template-columns:28px minmax(0,1fr);align-items:start;gap:10px;margin-bottom:13px}
-.filterNum {margin-top:4px;height:28px;border-radius:6px;background:#eef3ff;color:#2453bc;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
-#logicPreview {color:#324a76;font-size:13px;line-height:20px;overflow-wrap:anywhere;max-height:80px;overflow:auto}
-#logicPreview:not(:empty) {margin-top:7px}
-#logicPreview:empty, #logicPreview:not(:empty) + #logicHelp {display:none}
+
+.logicEditor {
+  padding:13px 20px 14px;background:#f7f9fd;border-bottom:1px solid var(--line);
+  flex:none;max-height:min(33dvh,240px);overflow:auto;overscroll-behavior:contain;
+}
+.logicTop, #logicEntry, .logicOptions, .logicActions, .logicOption {
+  display:flex;align-items:center;gap:7px;flex-wrap:wrap;
+}
+.logicTop {margin-bottom:9px}
+.logicTop b {font-size:14px;font-weight:600;margin-right:1px}
+#logicMode {color:#536780;background:#e9eef7;font-size:12px;border-radius:4px;padding:1px 6px;margin-right:auto}
+.logicTop button, [data-split] {font-size:13px;color:var(--blue);min-height:24px;padding:0 3px}
+.logicTop button:hover, [data-split]:hover {text-decoration:underline}
+#logicReset {color:#516686}
+#logicEntry {gap:8px 6px}
+.logicTerm, [data-pick] {
+  line-height:20px;font-size:13px;padding:5px 9px;background:#fff;border:1px solid #dbe3f2;
+  color:#22375a;border-radius:6px;overflow-wrap:anywhere;white-space:normal;text-align:left;
+  display:inline-block;max-width:100%;
+}
+.logicTerm:hover, [data-pick]:hover {color:var(--blue);border-color:#a8bcfa}
+.logicBracket {font-size:18px;color:#627394;font-weight:500}
+#filters select[data-logic-op] {
+  flex:none;cursor:pointer;min-width:51px;height:32px;padding:0 4px 0 8px;
+  color:#224fc5;background:#e8efff;border:1px solid #c8d7ff;border-radius:6px;font-size:14px;font-weight:600;
+}
+#filters select[data-logic-op]:hover {background:#dce8ff;border-color:#90adfc}
+.logicTop #logicCancel {margin-left:auto}
+.logicOption {flex-wrap:nowrap;max-width:100%;gap:3px}
+[data-pick] {display:flex;align-items:center;gap:7px;min-width:0}
+[data-pick] i {display:grid;place-items:center;flex:none;border:1px solid #abbcdb;height:16px;width:16px;border-radius:4px;color:transparent}
+[data-pick][aria-pressed=true] {border-color:#9ab3fc;background:#eef3ff;color:var(--blue)}
+[data-pick][aria-pressed=true] i {color:white;background:var(--blue);border-color:var(--blue)}
+[data-split] {flex:none}
+.logicActions {margin-top:12px}
+.logicActions button {border-radius:6px;color:white;background:var(--blue);font-size:13px;padding:6px 9px}
+.logicActions button:disabled {color:#7685a1;background:#e6ebf3;cursor:not-allowed}
+.filterBody[inert] {opacity:.6}
+.filterLine {min-width:0;margin-bottom:13px}
 .filterSource {display:flex;align-items:center;gap:7px;padding:0 10px;min-height:36px;font-weight:500}
 .filterSource .ic {color:var(--muted)}
 #filters [data-select-field] small, #fieldList em {
@@ -4957,10 +4973,6 @@ dialog.vfPanel {
   .filterHead, .filterFoot {padding:10px 12px;gap:6px}
   .filterBody {padding:14px 12px}
   .logicEditor {padding:10px 12px}
-  .logicTools button {min-width:26px}
-  .logicTools {gap:2px}
-  .filterLine {grid-template-columns:23px minmax(0,1fr);gap:6px}
-  .filterNum {height:25px}
   .filterBase {border:0;padding-bottom:0}
   .filterRow, .filterBase {grid-template-columns:minmax(0,1fr) 86px 22px;gap:6px}
   .filterRow [data-select-field] small {display:none}

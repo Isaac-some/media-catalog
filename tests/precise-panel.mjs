@@ -78,7 +78,9 @@ async function run(browser, url) {
   await open();
   await panel.locator('[data-precise-remove]').filter({hasText:'林鹏'}).click();
   assert.equal(await actorMode.current(), null);
-  assert.equal(await panel.locator('#logicInput').inputValue(), '1');
+  assert.equal(await panel.locator('.filterLine[data-num]').count(), 1);
+  assert.equal(await actors.locator('[data-precise-remove]').innerText(), '秦昊');
+  assert.ok(await panel.locator('.logicEditor').isHidden(), '只有一个条件时隐藏关系编辑区');
   await reset();
   assert.equal(await panel.locator('.filterRow').count(), 0);
   await lookup(page,'person','张');

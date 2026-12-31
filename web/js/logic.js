@@ -18,7 +18,7 @@ function formatLogic(tree, label = String, symbol = String) {
   if (typeof tree === 'number') return label(tree);
   return tree.items.map(item => {
     const text = formatLogic(item, label, symbol);
-    return item.op && item.op !== tree.op ? symbol('(') + text + symbol(')') : text;
+    return item.op && (item.locked || item.op !== tree.op) ? symbol('(') + text + symbol(')') : text;
   }).join(' ' + symbol(tree.op === 'all' ? '且' : '或') + ' ');
 }
 
@@ -73,4 +73,34 @@ function parseLogic(text, count) {
   for (let i=1; i<=count; i++)
     if (!used.has(i)) throw Error('遗漏了条件 ' + i + '，请补上编号或删除该条件。');
   return result;
+}
+
+// Explicit brackets are an editing choice. Keep them even when both sides
+// use the same operator. Only the query planner needs the simplified tree.
+function visualGroup(op, children, locked = false) {
+  const items = children.flatMap(child => child == null ? [] :
+    child.op === op && !child.locked ? child.items : [child]);
+  if (items.length < 2) return items[0] ?? null;
+  return locked ? {op, items, locked:true} : {op, items};
+}
+function mapVisual(node, fn) {
+  if (node == null || !node.op) return node == null ? null : fn(node);
+  return visualGroup(node.op, node.items.map(x => mapVisual(x, fn)), node.locked);
+}
+
+// Each control addresses one gap in its own group. A change binds just
+// the two adjacent operands, with their existing subgroups intact.
+function changeJoin(node, [at, ...path], op) {
+  const items = node.items.slice();
+  if (path.length) items[at] = changeJoin(items[at], path, op);
+  else if (items.length === 2) return visualGroup(op, items, node.locked);
+  else items.splice(at, 2, visualGroup(op, items.slice(at, at+2)));
+  return visualGroup(node.op, items, node.locked);
+}
+function groupPicked(node, picks, op) {
+  const selected = new Set(picks);
+  const first = Math.min(...picks);
+  const group = visualGroup(op, picks.map(i=>node.items[i]), true);
+  return visualGroup(node.op, node.items.map((item,i)=>
+    i === first ? group : selected.has(i) ? null : item));
 }

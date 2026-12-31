@@ -21,7 +21,11 @@ try {
   await page.goto(target || 'http://127.0.0.1:'+site.address().port+'/',{timeout:60000,waitUntil:'domcontentloaded'});
   const loc = q => page.locator(q);
   await loc('#main .showCard').first().waitFor({timeout:60000});
-  const formula = loc('#logicInput');
+  const entry = loc('#filters #logicEntry');
+  const firstOp = entry.locator('select[data-logic-op]').first();
+  const group = loc('#filters #logicGroup');
+  const pick = index => loc('#filters [data-pick="'+index+'"]').click();
+  const join = mode => loc('#filters [data-join="'+mode+'"]');
   const keys = () => page.evaluate(()=>[...resultScope().keys].sort());
   const direct = async q => {
     await selectFilters(page,q);
@@ -35,11 +39,12 @@ try {
   const threeTerms = '演员：张颂文 片名：绝命毒师 资源类型：海报';
   await selectFilters(page,threeTerms);
   const open = () => openFilters(page);
-  const preview = loc('#filters #logicPreview');
-  const checkPreview = async text => {
+  const checkEditor = async expected => {
     await loc('#filterCount strong').waitFor();
-    assert.ok(await preview.isVisible());
-    assert.equal((await preview.innerText()).replace(/\s+/g,''),text);
+    await entry.waitFor({state:'visible'});
+    const tokens = entry.locator('.logicTerm[data-num], select[data-logic-op], .logicBracket');
+    assert.deepEqual(await tokens.evaluateAll(elements=>elements.map(el=>el.tagName==='SELECT'
+      ? {all:'且',any:'或'}[el.value] : el.innerText.replace(/\s+/g,''))),expected);
   };
   const applied = loc('#appliedTerms');
   const checkTerms = async parts => {
@@ -54,44 +59,58 @@ try {
     assert.equal(await page.evaluate(()=>resultScope().total),estimate);
     return estimate;
   };
+  const person = '演员：张颂文', title = '片名：绝命毒师', resource = '资源类型：海报';
+  const defaults = [person,'且',title,'且',resource];
+  const reversed = ['(',title,'或',person,')','且',resource];
+  const mixedTerms = [person,'或','(',title,'且',resource,')'];
+  const postersOnly = ['(',person,'或',title,')','且',resource];
   await open();
   assert.deepEqual(await loc('.filterLine').evaluateAll(rows=>rows.map(r=>r.dataset.key)),['person','show','type']);
-  assert.equal(await formula.inputValue(),'1 且 2 且 3');
-  await checkPreview('演员：张颂文且片名：绝命毒师且资源类型：海报');
-  for (const [input,reason] of [['1 且 (2 或 3',/右括号/],['1 或 3',/遗漏/],['1 或 2 或 4',/没有编号/]]) {
-    await formula.fill(input);
-    await preview.waitFor({state:'hidden'});
-    assert.ok(await preview.isHidden(),'条件关系不合法时须隐藏旧预览');
-    await applyFilters(page);
-    assert.ok(await formula.isVisible());
-    assert.match(await loc('#vfError').innerText(),reason);
-    assert.deepEqual(await keys(),[]);
-  }
+  await checkEditor(defaults);
+  await group.click();
+  assert.ok(await join('all').isDisabled() && await join('any').isDisabled());
+  await pick(1);
+  assert.ok(await join('all').isDisabled() && await join('any').isDisabled(),'至少选中两项才能分组');
+  await loc('#logicCancel').click();
+  await checkEditor(defaults);
+  assert.deepEqual(await keys(),[],'取消分组不会改变已应用的检索结果');
   // The first chip now refers to row 2. Removing it must leave rows 1 and 3.
-  await formula.fill('(2 或 1) 且 3');
-  await checkPreview('(片名：绝命毒师或演员：张颂文)且资源类型：海报');
+  await group.click();
+  await pick(1);
+  await pick(0);
+  await join('any').click();
+  await checkEditor(reversed);
   await apply(onlyPosters);
-  await checkTerms(['(','片名：绝命毒师','或','演员：张颂文',')','且','资源类型：海报']);
+  await checkTerms(reversed);
   const firstChip = applied.locator('.term[data-field]').first();
   assert.equal(await firstChip.getAttribute('data-field'),'show');
   await firstChip.click();
-  await checkTerms(['演员：张颂文','且','资源类型：海报']);
+  await checkTerms([person,'且',resource]);
   const actorPosters = [...actor].filter(k=>poster.has(k)).sort();
   assert.deepEqual(await keys(),actorPosters,'移除换序后的片名应保留演员与海报的交集');
   await selectFilters(page,threeTerms);
   await open();
-  await formula.fill('1 OR 2 AND 3');
-  await checkPreview('演员：张颂文或(片名：绝命毒师且资源类型：海报)');
+  await group.click();
+  await pick(1);
+  await pick(2);
+  await join('all').click();
+  await firstOp.selectOption('any');
+  await checkEditor(mixedTerms);
   const mixed = await apply(includeAllActor);
-  await checkTerms(['演员：张颂文','或','(','片名：绝命毒师','且','资源类型：海报',')']);
+  await checkTerms(mixedTerms);
   await open();
-  assert.equal(await formula.inputValue(),'1 或 (2 且 3)');
+  await checkEditor(mixedTerms);
   await loc('#logicReset').click();
-  assert.equal(await formula.inputValue(),'1 且 2 且 3');
-  await formula.fill('');
-  for (const token of ['(','1','或','2',')','且','3']) await loc('[data-insert="'+token+'"]').click();
-  assert.equal(await formula.inputValue(),'(1 或 2) 且 3');
+  await checkEditor(defaults);
+  await firstOp.selectOption('any');
+  await checkEditor(postersOnly);
+  await group.click();
+  await loc('#filters [data-split="0"]').click();
+  await checkEditor(defaults);
+  await firstOp.selectOption('any');
+  await checkEditor(postersOnly);
   const total = await apply(onlyPosters);
+  await checkTerms(postersOnly);
   await loc('#main [data-act="selHere"]').first().click();
   assert.deepEqual(await keys(),onlyPosters);
   assert.equal(await page.evaluate(()=>resultScope().selected),true);
@@ -108,22 +127,53 @@ try {
   assert.ok(csv.every(row=>row.includes('海报')));
   await loc('#modal [data-act=close]').click();
   await open();
+  await checkEditor(postersOnly);
   await loc('.filterLine[data-num="2"] [data-drop-row]').click();
-  assert.equal(await formula.inputValue(),'1 且 2');
-  await loc('[data-insert="或"]').click();
-  assert.equal(await formula.inputValue(),'1 或 2');
-  await loc('[data-insert="且"]').click();
-  assert.equal(await formula.inputValue(),'1 且 2');
-  await checkPreview('演员：张颂文且资源类型：海报');
+  await checkEditor([person,'且',resource]);
+  assert.ok(await group.isHidden(),'只有两个条件时直接切换连接关系');
+  await firstOp.selectOption('any');
+  await checkEditor([person,'或',resource]);
+  await firstOp.selectOption('all');
+  await checkEditor([person,'且',resource]);
   await apply(actorPosters);
-  await checkTerms(['演员：张颂文','且','资源类型：海报']);
+  await checkTerms([person,'且',resource]);
   await open();
-  await formula.fill('1 或 2');
+  await firstOp.selectOption('any');
   await loc('.filterLine[data-num="2"] .filterTag').click();
-  assert.equal(await formula.inputValue(),'1');
+  assert.ok(await loc('#filters .logicEditor').isHidden(),'只剩一个条件时隐藏关系编辑区');
   assert.equal(await loc('.filterLine').count(),1);
+  assert.equal(await loc('.filterLine').getAttribute('data-key'),'person');
+  await loc('#filters [data-act=close]').click();
+
+  // Converting the first chip must not take the actor already in the second row.
+  await selectFilters(page,'关键词：张颂文 演员：张译 资源类型：海报');
+  await open();
+  await firstOp.selectOption('any');
+  await loc('[data-precise-convert][data-field=person]').first().click();
+  await checkEditor(['(',person,'或','演员：张译',')','且',resource]);
+  await applyFilters(page);
+  await open();
+  await checkEditor(['(',person,'或','演员：张译',')','且',resource]);
+  await loc('#filters [data-act=close]').click();
+
+  // The group is intentional even before the outer relation changes.
+  await selectFilters(page,threeTerms);
+  await open();
+  await group.click();
+  await pick(0);
+  await pick(2);
+  await join('all').click();
+  const bracketed = ['(',person,'且',resource,')','且',title];
+  await checkEditor(bracketed);
+  await applyFilters(page);
+  await checkTerms(bracketed);
+  await open();
+  await checkEditor(bracketed);
+  await entry.locator('select').last().selectOption('any');
+  await checkEditor(['(',person,'且',resource,')','或',title]);
+  await apply([...new Set([...actorPosters,...show])].sort());
   assert.deepEqual(errors,[]);
-  console.log('✓ 跨字段优先级、括号、非法编号、恢复默认、点按输入和删行重排。混合结果',mixed,'条，限定海报后选中和导出',total,'张');
+  console.log('✓ 标签下拉、分组与拆组、取消、恢复默认、换序删除与回显。混合结果',mixed,'条，限定海报后选中和导出',total,'张');
 } finally {
   if (site) {site.close();site.closeAllConnections();}
   await browser.close();

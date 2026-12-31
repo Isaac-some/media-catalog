@@ -40,7 +40,7 @@ function showTerm(w) {
 }
 const uniqueTerms = (ts) => Array.from(new Map(ts.map((t) => [termId(t), t])).values());
 function termsFor(s) {
-  if (s.logicTest) return [...s.logicDraft.rows,...s.logicDraft.extras];
+  if (s.logicDraft?.custom) return [...s.logicDraft.rows,...s.logicDraft.extras];
   if (s.parseError) return [{ key: 'invalid', text: s.raw || s.q }];
   const a = [],
     add = (key, text) => {

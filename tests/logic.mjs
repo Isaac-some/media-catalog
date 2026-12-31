@@ -71,3 +71,14 @@ test('生成不同深度和行数的组合，规范化、删除及重新编号�
     assert.deepEqual(structuredClone(parseLogic(formatLogic(next),n-1)),structuredClone(next));
   }
 });
+
+test('可视化分组保留明确括号，切换连接只影响相邻条件，删项后收起单项组', () => {
+  const {changeJoin,groupPicked,mapVisual} = context;
+  const initial = logicGroup('all',[1,2,3,4]);
+  const picked = groupPicked(initial,[0,2],'all');
+  assert.equal(formatLogic(picked),'(1 且 3) 且 2 且 4');
+  assert.equal(formatLogic(changeJoin(picked,[0,0],'any')),'(1 或 3) 且 2 且 4');
+  assert.equal(formatLogic(changeJoin(picked,[0],'any')),'((1 且 3) 或 2) 且 4');
+  assert.equal(formatLogic(mapVisual(picked,n=>n===3?null:n)),'1 且 2 且 4');
+  assert.equal(formatLogic(initial),'1 且 2 且 3 且 4');
+});

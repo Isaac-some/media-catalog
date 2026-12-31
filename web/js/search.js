@@ -47,7 +47,7 @@ function syncBar() {
       'data-field="' + esc(t.key) + '"',
     );
   };
-  const chips = st.logicTest ? expressionChips(st.logicDraft,chip) : groupedChips(visible,chip);
+  const chips = st.logicDraft?.custom ? expressionChips(st.logicDraft,chip) : groupedChips(visible,chip);
   $('#appliedTerms').innerHTML = '<b>已用条件</b>' + chips + btn('draftReset', '清空重选', 'textBtn');
 }
 // 顶栏只产生文本。保留英文片名里的空格，字段限定仅从筛选或 CSV 进入。
@@ -60,7 +60,7 @@ function barTerms() {
 }
 function applyBar(terms) {
   if (!terms.length) return search('', 'blank');
-  if (!st.logicTest) return searchTerms(terms, st.sort);
+  if (!st.logicDraft?.custom) return searchTerms(terms, st.sort);
   const plan = editQueryPlan(terms);
   if (!plan || plan.error) return selToast(plan?.error || '请核对条件关系');
   search(termText(terms),plan,st.sort);
@@ -95,7 +95,7 @@ function initBar() {
     const el = e.target.closest('#appliedTerms [data-act]');
     if (!el) return;
     e.stopPropagation();
-    if (el.dataset.act === 'editLogic') { vfPicker(); $('#logicInput').focus(); return; }
+    if (el.dataset.act === 'editLogic') { vfPicker(); $('#logicEntry select')?.focus(); return; }
     if (el.dataset.act === 'draftReset') return search('', 'blank');
     eraseChip(Number(el.dataset.act.split(':')[1]));
   });

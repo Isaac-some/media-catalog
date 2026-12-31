@@ -36,7 +36,15 @@ async function run(browser, url) {
   // Three different fields intersect by default. A custom group must survive
   // applying the search and opening the same dialog again.
   const query = page.locator('#q');
-  const logic = panel.locator('#logicInput');
+  const logic = panel.locator('#logicEntry');
+  const checkLogic = async expected => {
+    await logic.waitFor({ state: 'visible' });
+    const parts = logic.locator('.logicTerm[data-num], select[data-logic-op], .logicBracket');
+    assert.deepEqual(await parts.evaluateAll(nodes => nodes.map(el =>
+      el.tagName === 'SELECT' ? el.value : el.innerText.replace(/\s+/g, ''))), expected);
+    assert.equal(await panel.locator('#logicInput, #logicPreview, .logicEditor input[type=text]').count(), 0);
+    assert.doesNotMatch(await logic.innerText(), /[123]/, '关系编辑区只显示标签和连接，不显示编号');
+  };
   await query.fill('绝命毒师');
   await query.press('Enter');
   const keywordKeys = new Set(await keys());
@@ -50,18 +58,17 @@ async function run(browser, url) {
   assert.match(await fields.nth(0).innerText(), /关键词[\s\S]*模糊/);
   assert.match(await fields.nth(1).innerText(), /演员[\s\S]*精确/);
   assert.match(await fields.nth(2).innerText(), /片名[\s\S]*精确/);
-  assert.equal(await logic.inputValue(), '1 且 2 且 3');
+  assert.doesNotMatch((await fields.allInnerTexts()).join(' '), /[123]/, '条件行不显示编号');
+  await checkLogic(['关键词：绝命毒师', 'all', '演员：张颂文', 'all', '片名：狂飙']);
   assert.equal(await apply(), 0, '不同字段默认同时命中');
   const applied = page.locator('#appliedTerms');
   assert.match(await applied.locator('[data-field=keyword]').innerText(), /绝命毒师/);
   assert.deepEqual(await applied.locator('.termBetween').allInnerTexts(), ['且', '且']);
   await open();
-  const expression = '(1 或 2) 且 3';
-  await logic.fill(expression);
-  const preview = panel.locator('#logicPreview');
+  const expression = ['(', '关键词：绝命毒师', 'any', '演员：张颂文', ')', 'all', '片名：狂飙'];
+  await logic.locator('select[data-logic-op]').first().selectOption('any');
   await panel.locator('#filterCount strong').waitFor();
-  assert.ok(await preview.isVisible());
-  assert.equal((await preview.innerText()).replace(/\s+/g, ''), '(关键词：绝命毒师或演员：张颂文)且片名：狂飙');
+  await checkLogic(expression);
   assert.ok(await apply() > 0, '括号内任一项命中后再限定片名，应保留张颂文参演的《狂飙》');
   const grouped = await keys();
   assert.ok(grouped.every(key => !keywordKeys.has(key)), '片名限制应排除绝命毒师');
@@ -72,11 +79,11 @@ async function run(browser, url) {
   const edit = applied.locator('[data-act=editLogic]');
   assert.equal(await edit.innerText(), '编辑关系');
   await edit.click();
-  assert.equal(await logic.inputValue(), expression);
+  await checkLogic(expression);
   await panel.locator('[data-act=close]').click();
   await selectFilters(page, '演员：张颂文 片名：狂飙');
   assert.deepEqual(grouped, await keys(), '括号后的片名限制应同时作用于两条分支');
-  console.log(url, '✓ 每个值独立编号，模糊词和精确条件默认且，手输跨字段组合后结果与回显一致');
+  console.log(url, '✓ 每个值独立成行，模糊词和精确条件默认且，下拉改为或后自动分组，结果与回显一致');
   await page.locator('.brand').click();
   await open();
   const fieldMenu = panel.locator('#addFilter');
