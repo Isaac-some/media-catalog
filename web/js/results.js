@@ -5,7 +5,7 @@ function emptyReason(total) {
   if (csv && !available.length)
     return csv.term.matched ? '所选列与其他检索条件没有共同结果。可调整筛选条件，或点「CSV 检索」更换列。'
       : '所选列在当前资源库中没有匹配项。请点「CSV 检索」核对数据列和检索字段。';
-  const missing = st.words.find(w => w.term.unmatched);
+  const missing = st.words.find(w => w.term.unmatched && !w.inactive);
   if (missing) return '没有匹配的' + esc(termKinds[missing.term.key]) + '。可移除字段限制，直接输入关键词搜索。';
   if (st.complete) return '没有符合整剧或整季要求的正片。取消完整性筛选即可查看部分达标的集。';
   if (st.sameEpisode) return '没有一集的名单同时包含这些演员并符合其余条件。可切换到同剧查看。';
@@ -211,7 +211,7 @@ function zoom(x, move = false) {
     [
       '所属集名单',
       n.lv === 2 && actorMode() && scopeEligible(n)
-        ? st.actorNames[0] + ' · ' + (isGuest(n, st.actorNames[0]) ? '单集客串名单' : '集演员表')
+        ? episodeActorEvidence(n)
         : '',
     ],
   ];

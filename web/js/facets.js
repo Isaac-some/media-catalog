@@ -1,6 +1,9 @@
 'use strict';
 const fxEnums = { medium: '作品类型', genre: '题材', area: '出品地区', lang: '原始语言', spoken: '对白语言', status: '播出状态' };
 const fxSearch = { network: '播出平台', company: '制作公司', director: '导演', writer: '编剧', collection: '电影合集' };
+const fxRelationFields = new Set(['genre', 'area', 'spoken', 'network', 'company', 'director', 'writer']);
+const fxUsesAll = (fx, field) =>
+  fxRelationFields.has(field) && fx[field]?.length > 1 && fx.allFields?.includes(field);
 const fxRanges = {
   year: ['首播或上映年份', 1, 9999, true],
   rating: ['TMDB 作品评分', 0, 10, false],
@@ -83,6 +86,7 @@ function fxMatch(n, fx) {
   if (!fx) return true;
   const w = n.show;
   for (const key in fx) {
+    if (key === 'allFields') continue;
     const values = fx[key];
     if (fxRanges[key]) {
       const x =
@@ -101,7 +105,7 @@ function fxMatch(n, fx) {
     } else {
       if (!fxCache) fxIndex();
       if (
-        !values.some((id) => {
+        !values[fxUsesAll(fx, key) ? 'every' : 'some']((id) => {
           const set = fxCache.byKey.get(id)?.owners;
           return set && (set.has(n.key) || set.has(w.key) || (n.lv === 2 && set.has(n.parent.key)));
         })
@@ -111,40 +115,52 @@ function fxMatch(n, fx) {
   }
   return true;
 }
-// 演员片单只核对作品归属，不要求每部作品都有符合条件的文件。
-function fxWorkMatch(w, fx) {
-  if (!fx?.medium && !fx?.collection) return true;
-  if (!fxCache) fxIndex();
-  return [fx.medium, fx.collection].every((ids) =>
-    !ids || ids.some((id) => fxCache.byKey.get(id)?.owners.has(w.key))
-  );
+// 片单不要求有文件。单集条件须在同一条归属链上成立，不能拼接不同集的导演、编剧或时长。
+function fxWorkMatch(w, s) {
+  const fx = s.fx;
+  const part = s.seasonNo != null || s.episodeNo != null || s.sameEpisode || s.node?.lv;
+  if (!part && fxMatch(w, fx)) return true;
+  if (!part && !fx.director && !fx.writer && !fx.runtime) return false;
+  return w.children.some(season => season.children.some(ep =>
+    contains(s.node, ep) && matchesPart(ep, s) && fxMatch(ep, fx) &&
+    (s.inventory || !s.actorNames.length || (scopeEligible(ep, s) &&
+      (!s.sameEpisode || s.actorNames.every(a => hasDirect(ep, a)))))));
 }
 function fxTerms(fx) {
   if (!fxCache) fxIndex();
   const out = [];
   for (const [field, value] of Object.entries(fx || {})) {
+    if (field === 'allFields') continue;
     if (fxRanges[field]) {
       const [a, b] = value,
         txt = a == null ? '≤' + b : b == null ? '≥' + a : a === b ? String(a) : a + '–' + b;
       out.push({ key: 'fx_' + field, text: fxRanges[field][0] + ' · ' + txt, fxValue: [a, b] });
-    } else
+    } else {
+      const relation = fxUsesAll(fx, field) ? { relation: 'all' } : {};
       for (const id of value) {
         const item = fxCache.byKey.get(id);
-        if (item) out.push({ key: id, fxValue: id, text: item.text });
+        if (item) out.push({ key: id, fxValue: id, text: item.text, ...relation });
       }
+    }
   }
   return out;
 }
 function fxFromTerms(ts) {
   if (!fxCache) fxIndex();
-  const result = {};
+  const result = {},
+    allFields = new Set();
   for (const t of ts) {
     if (!t.key?.startsWith('fx_')) continue;
     const range = t.key.slice(3),
       item = fxCache.byKey.get(t.key);
     if (fxRanges[range] && Array.isArray(t.fxValue)) result[range] = t.fxValue.slice();
-    else if (item) result[item.field] = uniq([...(result[item.field] || []), item.key]);
+    else if (item) {
+      result[item.field] = uniq([...(result[item.field] || []), item.key]);
+      if (t.relation === 'all' && fxRelationFields.has(item.field)) allFields.add(item.field);
+    }
   }
+  const active = [...allFields].filter((field) => result[field].length > 1);
+  if (active.length) result.allFields = active;
   return result;
 }
 function fxRemove(fx, key) {
@@ -167,6 +183,7 @@ function fxInit(s) {
       .filter((t) => fxCache.byKey.has(t.key))
       .map((t) => t.key),
   );
+  const allFields = new Set([...fxRelationFields].filter((field) => fxUsesAll(state, field)));
   root.open = Object.keys(state).length > 0;
   const fxButton = (item) =>
     '<button type="button" class="fxChoice" data-fx="' +
@@ -201,11 +218,12 @@ function fxInit(s) {
       .join('<span>至</span>') +
     '</div></div>';
   body.innerHTML =
-    '<p class="fxHelp">同一项选多个值，符合任一即可。不同项需同时满足。</p>' +
+    '<p class="fxHelp">不同项需同时满足。同一项多选默认「或」，符合任一即可。切换为「且」后需全部符合。</p>' +
     Object.entries(fxEnums)
       .map(
         ([f, label]) =>
-          '<div class="fxRow"><b>' + label + '</b><div>' + fxList(f).map(fxButton).join('') + '</div></div>',
+          '<div class="fxRow" data-fx-field="' + f + '"><b>' + label + '</b><div>' +
+          fxList(f).map(fxButton).join('') + '</div></div>',
       )
       .join('') +
     '<div class="fxGrid">' +
@@ -254,6 +272,21 @@ function fxInit(s) {
         )
         .join('');
     }
+    for (const row of body.querySelectorAll('[data-fx-field]')) {
+      const field = row.dataset.fxField;
+      if (!fxRelationFields.has(field)) continue;
+      const choices = row.querySelector('div'),
+        mode = choices.querySelector('.termRelation');
+      if (choices.querySelectorAll('[aria-pressed="true"]').length < 2) {
+        mode?.remove();
+        allFields.delete(field);
+      } else if (!mode) {
+        choices.insertAdjacentHTML(
+          'afterbegin',
+          relationSelect(field, allFields.has(field) ? 'all' : 'any', fxEnums[field] || fxSearch[field]),
+        );
+      }
+    }
     fxCount();
   }
   function fxChoose(id) {
@@ -267,7 +300,16 @@ function fxInit(s) {
     if (b) fxChoose(b.dataset.fx);
   };
   body.oninput = fxCount;
-  body.fxSelected = selected;
+  body.onchange = (e) => {
+    const field = e.target.dataset.relation;
+    if (!fxRelationFields.has(field)) return;
+    if (e.target.value === 'all') allFields.add(field);
+    else allFields.delete(field);
+  };
+  body.fxSelection = () => fxFromTerms([...selected].map((key) => ({
+    key,
+    relation: allFields.has(fxCache.byKey.get(key).field) ? 'all' : 'any',
+  })));
   for (const slot of body.querySelectorAll('.fxLookup')) {
     const field = slot.dataset.fxField,
       query = slot.querySelector('input'),
@@ -360,7 +402,7 @@ function fxInit(s) {
 function fxRead() {
   const body = $('#fxBody');
   if (!body) return {};
-  const result = fxFromTerms([...body.fxSelected].map((key) => ({ key })));
+  const result = body.fxSelection();
   function fxError(el, text) {
     $('#fxMore').open = true;
     el.focus();

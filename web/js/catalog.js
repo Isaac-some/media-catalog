@@ -124,6 +124,9 @@ const clean = () => ({
   formats: [],
   complete: false,
   sameEpisode: false,
+  actorAny: false,
+  roleAny: false,
+  roleActors: null,
   fx: {},
   actorNames: [],
   words: [],
@@ -196,7 +199,7 @@ function actorMatch(n, use, s) {
   if (!use) return matchesHere(n, s);
   if (use.kind === '人物照') return personHit(use, s);
   if (n.lv === 2) return scopeEligible(n, s);
-  return hasActor(n.show, s.actorNames[0]) &&
+  return inActorScope(s, name => hasActor(n.show, name)) &&
     (sharedArtwork.has(use.kind) || (n.lv === 0 && use.kind === '预览片段'));
 }
 function inQuery(n, x, u, s = st) {
@@ -260,12 +263,11 @@ function asView({ ids, node, ...conditions }, raw) {
 function roster(s) {
   return works.filter(
     (w) =>
-      fxWorkMatch(w, s.fx) &&
-      s.words.every(word => !word.works || word.works.has(w.key)) &&
       (!s.node || s.node.show === w) &&
       (!s.query || matchesWork(w, s)) &&
       (!s.year || w.date.startsWith(s.year)) &&
-      ((s.seasonNo == null && s.episodeNo == null) || w.deep.some((n) => n.isNode && matchesPart(n, s))),
+      s.words.every(word => !word.works || word.works.has(w.key)) &&
+      fxWorkMatch(w, s),
   );
 }
 let rosterList = [];
@@ -327,12 +329,7 @@ function buildCounts() {
   byKind = getKinds(available);
   shownHits = sorted(st.tab === '全部' || st.tab === st.type ? available : available.filter((x) => valid(x, st.node, st.tab)));
   hitOrder = new Map(shownHits.map((x, i) => [x, i]));
-  rosterList = actorMode()
-    ? roster(st).filter(
-        (w) =>
-          !st.sameEpisode || w.deep.some((x) => x.lv === 2 && st.actorNames.every((a) => hasDirect(x, a))),
-      )
-    : [];
+  rosterList = actorMode() ? roster(st) : [];
   updateResultKeys();
   featureHits = shownHits.filter((x) => x.kind === '正片' && resultKeys.has(expUseId(x)));
 }

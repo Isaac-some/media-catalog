@@ -2392,6 +2392,27 @@ dialog.castPop[open] {
   color: #2555cf;
 }
 #queryTerms .term .ic { margin-left: 5px; }
+.termRelation, .pop select.termRelation {
+  flex: none;
+  width: auto;
+  min-width: 48px;
+  height: 28px;
+  padding: 0 4px 0 7px;
+  border: 1px solid #c4d3ef;
+  border-radius: 5px;
+  background-color: #fff;
+  color: #214fbf;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.termRelation:hover { border-color: #618bfa; background-color: #f4f8ff; }
+.termRelation:focus-visible { outline: 2px solid #517beb; outline-offset: -2px; }
+.termFixed, .termBetween { flex: none; font-size: 12px; color: #566783; }
+.termBetween { margin: 0 3px; }
+.termBracket { flex: none; color: #617494; font-size: 15px; }
+#searchForm:has(.termRelation):has(.term:nth-child(n+4)) { flex-wrap: wrap; }
+#queryTerms:has(.termRelation):has(.term:nth-child(n+4)) { order: -1; flex-basis: 100%; }
 #queryTerms .term:focus-visible { outline-offset: -2px; }
 #queryTerms .term small, .demoTerms small { color: #506493; font-size: 12px; }
 #searchForm.markAll .term {

@@ -79,7 +79,7 @@ const number = (z) => {
   }
   return n + v;
 };
-function actorQuery(q, selectedWorks = [], selectedPeople = []) {
+function actorQuery(q, selectedWorks = [], selectedPeople = [], relations = {}) {
   const fail = (error) => ({ error });
   // 原件编号允许短横线和点，须在关键词归一化之前核对原始编号。
   const idTerm = q.match(/(?:^|\s)(?:原件编号|素材编号|文件编号)(\S+)/);
@@ -387,26 +387,31 @@ function actorQuery(q, selectedWorks = [], selectedPeople = []) {
     )
   )
     return null;
-  const pool = actorNames.length ? Array.from(actorWorks.get(actorNames[0]) || []) : works;
+  const actorAny = actorNames.length > 1 && !!relations.actorAny;
+  const roleAny = roles.length > 1 && !!relations.roleAny;
+  const pool = actorAny ? uniq(actorNames.flatMap(name => Array.from(actorWorks.get(name) || [])))
+    : actorNames.length ? Array.from(actorWorks.get(actorNames[0]) || []) : works;
+  // 角色与客串须落在同一条演职员记录上，不能借另一位演员的角色凑齐条件。
+  const roleActors = actorAny && roles.length ? new Map() : null;
+  function matchesCredits(w) {
+    if (!roles.length && !g) return true;
+    const cast = w.deep.filter(n => n.isNode).flatMap(n => g ? n.guests || [] : castOf(n));
+    const candidates = actorNames.length ? cast.filter(a =>
+      g && !actorAny ? nameMatches(a, actorNames[0]) : actorNames.some(name => nameMatches(a, name))
+    ) : cast;
+    if (!roles.length) return candidates.length > 0;
+    const matches = (a, r) => qnorm(a.role) === r ||
+      String(a.role || '').split(/[/（）]/).some(x => qnorm(x) === r);
+    if (!roles[roleAny ? 'some' : 'every'](r => candidates.some(a => matches(a, r)))) return false;
+    if (roleActors) roleActors.set(w.key, namesIn(candidates.filter(a => roles.some(r => matches(a, r)))));
+    return true;
+  }
   const found = !restricted ? [] : pool.filter(
     (w) =>
       (!given.length || given.includes(w)) &&
-      actorNames.every((name) => hasActor(w, name)) &&
-      genres.every((x) => w.genres?.includes(x)) &&
-      roles.every((r) =>
-        w.deep
-          .filter((x) => x.isNode)
-          .flatMap(castOf)
-          .some(
-            (a) =>
-              (!actorNames.length || actorNames.includes(a.name)) &&
-              (qnorm(a.role) === r ||
-                String(a.role || '')
-                  .split(/[/（）]/)
-                  .some((x) => qnorm(x) === r)),
-          ),
-      ) &&
-      (!g || w.deep.some((x) => x.isNode && isGuest(x, actorNames[0]))),
+      (actorAny || actorNames.every((name) => hasActor(w, name))) &&
+      (!genres.length || genres.some((x) => w.genres?.includes(x))) &&
+      matchesCredits(w),
   );
   if (scope && given.some((w) => w !== scope.show)) return fail('剧名和单集编号不一致，请核对。');
   if (
@@ -464,7 +469,10 @@ function actorQuery(q, selectedWorks = [], selectedPeople = []) {
     qualities: uniq(qualities),
     editions: uniq(editions),
     complete,
-    sameEpisode: sameEpisode && actorNames.length > 1,
+    actorAny,
+    roleAny,
+    roleActors,
+    sameEpisode: !actorAny && sameEpisode && actorNames.length > 1,
     omitSeasonAt: scope && en != null && sn == null ? scope.key : '',
     autoLevel,
     types,

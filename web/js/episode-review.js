@@ -11,7 +11,7 @@ function episodeItems(n, browse = st.episodeAll) {
 }
 
 function episodeCredit(n) {
-  const evidence = st.actorNames.map((name) => {
+  const evidence = (actorUnion() ? matchedActorNames(n) : st.actorNames).map((name) => {
     const lists = localCredits(n, name).map((r) => r[0]);
     if (!lists.length) return esc(name) + '未在本集名单中找到';
     return '<strong>' + esc(name) + '</strong> · ' + esc(lists.join('、'));

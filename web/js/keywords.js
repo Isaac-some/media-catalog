@@ -1,5 +1,7 @@
 'use strict';
 const termKinds = {
+  ...fxEnums,
+  ...fxSearch,
   csv: 'CSV',
   keyword: '关键词',
   quality: '清晰度',
@@ -46,11 +48,11 @@ function termsFor(s) {
   // 复用演员和作品的检索逻辑时，仍保留用户输入的原词和范围。
   const inferred = s.words.find(w => w.title)?.title;
   for (const v of s.actorNames) {
-    const word = s.words.find(w => w.person === v);
+    const word = s.words.find(w => w.person === v || w.people?.includes(v));
     if (word) a.push(word.term);
     else add('person', v);
   }
-  for (const w of s.words) if (!w.person) a.push(w.term);
+  for (const w of s.words) if (!w.person && !w.people) a.push(...(w.terms || [w.term]));
   if (s.zGroup === 'guest') add('guest', '客串');
   for (const v of s.subjects || []) {
     const w = nodes[v]?.lv === 0 ? nodes[v] : works.find((item) => item.name === v);
@@ -71,7 +73,13 @@ function termsFor(s) {
   if (s.height) add('height', '高度' + s.hOp + s.height);
   if (s.fmt) add('fmt', s.fmt.toUpperCase());
   a.push(...vfTerms(s));
-  return uniqueTerms(a);
+  return normalizedTerms(uniqueTerms(a).map(t => {
+    if ((t.key === 'person' && s.actorAny) || (t.key === 'role' && s.roleAny))
+      return { ...t, relation: 'any' };
+    const item = fxCache?.byKey.get(t.key);
+    if (item?.field === 'genre') return { key: 'genre', text: item.name, relation: t.relation };
+    return t;
+  }));
 }
 const termText = (ts) =>
   ts.map((t) => {
@@ -111,7 +119,7 @@ const singleTerm = new Set([
 function mergeTerms(existing, added) {
   const overwrite = new Set(added.map((t) => t.key).filter((k) => singleTerm.has(k)));
   const keep = existing.filter((t) => t.key !== 'invalid' && !overwrite.has(t.key));
-  return uniqueTerms([...keep, ...added]);
+  return normalizedTerms(uniqueTerms([...keep, ...added]));
 }
 // 当前目录的本地词条索引。服务端模式按输入、已有条件和游标分批查询。
 function makeKeywordIndex() {
@@ -220,13 +228,13 @@ function textRows(value, matches = keywordIndex.match(qnorm(value))) {
   return matches.filter((r) =>
     ['show', 'person', 'role', 'episodeTitle', 'genre'].includes(r.key) || r.owners);
 }
-function compileWord(term, canOpenWork = false) {
+function compileWord(term, canOpenWork = false, inferActor = true) {
   if (term.key === 'csv') return { term, ...term.targets };
   const rows = term.unmatched ? [] : term.exactField
     ? textRows(term.text).filter(t => t.key === term.key && t.forms.includes(qnorm(term.text)))
-    : textRows(term.text);
+    : keywordRows(term);
   // 唯一匹配时仍提供人物片单或作品详情。其余情况使用下方的多字段归属。
-  if (rows.length === 1 && rows[0].key === 'person') return { term, person: rows[0].text };
+  if (inferActor && rows.length === 1 && rows[0].key === 'person') return { term, person: rows[0].text };
   if (canOpenWork && rows.length === 1 && rows[0].key === 'show') return { term, title: rows[0].identity };
   return { term, ...wordTargets(rows) };
 }
@@ -247,7 +255,7 @@ function wordTargets(rows) {
 }
 function wordMatches(word, n, use) {
   // 唯一人名或片名已经交给作品和演员条件，不能再次放宽。
-  if (word.person || word.title) return true;
+  if (word.person || word.title || word.people || word.inactive) return true;
   if (word.files) return !!use && word.files.has(use.id);
   const { owners, cast } = word;
   if (owners.has(n.show.key) || owners.has(n.key) || (n.lv === 2 && owners.has(n.parent.key))) return true;
@@ -274,7 +282,7 @@ function vfScope(terms) {
       )
       .map((w) => w.key),
   );
-  return { restricted, scope, actorCount: s.actorNames.length };
+  return { restricted, scope, actorCount: actorUnion(s) ? 1 : s.actorNames.length };
 }
 function addTerm(pre = null, only = '') {
   stagedPicker = pre;

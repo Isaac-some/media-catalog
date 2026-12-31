@@ -143,6 +143,7 @@ function verValues(field) {
   );
 }
 function verToggle(key) {
+  if (key === 'sameEpisode' && (actorUnion() || st.actorNames.length < 2)) return;
   save();
   st.workPage = 0;
   st.raw = null;

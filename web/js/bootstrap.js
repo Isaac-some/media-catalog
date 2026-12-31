@@ -17,6 +17,7 @@
     'online',
     'details',
     'facets',
+    'relations',
     'coverage',
     'filters',
     'keywords',

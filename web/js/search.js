@@ -19,35 +19,34 @@ function baseTerms() {
   return termsFor(st).filter((t) => t.key !== 'invalid');
 }
 function chipRow() {
-  const appended = draft.length > basket.childElementCount;
-  basket.innerHTML = draft
-    .map((t, i) => {
-      let kind = termKinds[t.key] || '关键词';
-      let value = t.text;
-      // 面板带回的区间和属性已经含有名称，展示时只保留一次。
-      if (t.key.startsWith('fx_') && value.includes(' · ')) {
-        const split = value.indexOf(' · ');
-        kind = value.slice(0, split);
-        value = value.slice(split + 3);
-      } else if ((t.key === 'width' || t.key === 'height') && value.startsWith(kind)) {
-        value = value.slice(kind.length);
-      }
-      return btn(
-        'draftRemove:' + i,
-        '<small>' + esc(kind) + '：</small><span>' + esc(value) + '</span>' + ic('X', 13),
-        'term',
-        '移除' + kind + '「' + value + '」',
-        'data-field="' + t.key + '"',
-      );
-    })
-    .join('');
+  const appended = draft.length > basket.querySelectorAll('.term').length;
+  basket.innerHTML = groupedChips(draft, (t, i) => {
+    let kind = termKinds[t.key] || '关键词';
+    let value = t.text;
+    // 面板带回的区间和属性已经含有名称，展示时只保留一次。
+    if (t.key.startsWith('fx_') && value.includes(' · ')) {
+      const split = value.indexOf(' · ');
+      kind = value.slice(0, split);
+      value = value.slice(split + 3);
+    } else if ((t.key === 'width' || t.key === 'height') && value.startsWith(kind)) {
+      value = value.slice(kind.length);
+    }
+    return btn(
+      'draftRemove:' + i,
+      '<small>' + esc(kind) + '：</small><span>' + esc(value) + '</span>' + ic('X', 13),
+      'term',
+      '移除' + kind + '「' + value + '」',
+      'data-field="' + t.key + '"',
+    );
+  });
   input.placeholder = draft.length ? '继续添加条件' : '输入演员、片名、资源类型…';
   requestState();
   // 添加时露出新条件，提交查询或恢复页面后从第一个词条开始阅读。
   basket.scrollLeft = dirty && appended && draft.length > 1 ? basket.scrollWidth : 0;
 }
 function requestState() {
-  dirty = !!input.value.trim() || draft.map(termId).join('\n') !== baseTerms().map(termId).join('\n');
+  const signature = (terms) => terms.map(t => termId(t) + '|' + (t.relation || '')).join('\n');
+  dirty = !!input.value.trim() || signature(draft) !== signature(baseTerms());
   bar.classList.toggle('filled', !!(draft.length || input.value));
   bar.classList.toggle('dirty', dirty);
   bar.classList.toggle('markAll', marked);
@@ -118,7 +117,6 @@ function chooseFor(base, t) {
       { key: 'episode', text: '第' + e.num + '集' },
     ];
   } else if (t.key === 'role' && t.show) {
-    base = base.filter((v) => !['show', 'role'].includes(v.key));
     extra = [
       nodes[t.showKey] ? showTerm(nodes[t.showKey]) : { key: 'show', text: t.show },
       { key: 'role', text: t.text },
@@ -127,9 +125,11 @@ function chooseFor(base, t) {
   return mergeTerms(base, extra);
 }
 const namedFields = {
+  ...Object.fromEntries(Object.entries(relationLabels).map(([key, label]) => [label, key])),
   演员: 'person', 片名: 'show', 剧名: 'show', 角色: 'role', 集名: 'episodeTitle',
-  资源类型: 'type', 素材类型: 'type', 关键词: 'keyword',
+  资源类型: 'type', 素材类型: 'type', 关键词: 'keyword', 清晰度: 'quality', 格式: 'fmt', 特殊格式: 'edition',
 };
+const matchesField = (t, key) => (t.field || t.key) === key;
 const fieldPattern = new RegExp('^(' + Object.keys(namedFields).join('|') + ')\\s*[:：]\\s*');
 const fieldBreak = new RegExp('[\\s+＋，,、]+(?=(?:' + Object.keys(namedFields).join('|') + ')\\s*[:：])');
 function fieldTerms(word, prefix) {
@@ -137,22 +137,23 @@ function fieldTerms(word, prefix) {
   const token = qnorm(text);
   if (key === 'type' && groups.includes(text)) return [{ key, text }];
   const matches = keywordIndex.match(token);
-  const exact = matches.filter(t => t.key === key && t.forms.includes(token));
+  const exact = matches.filter(t => matchesField(t, key) && t.forms.includes(token));
   // 未找到指定字段时保留原条件，不能退回到其他类型的同名候选。
   if (!exact.length) {
-    if (key === 'keyword' && textRows(text, matches).length) return [{ key, text }];
+    if (key === 'keyword' && textRows(text, matches).length) return [{ key, text, explicitKeyword: true }];
     // 先尝试完整值，含空格的原名后面也可追加类型或其他条件。
     const parts = text.split(/[\s+＋，,、]+/).filter(Boolean);
     for (let i = parts.length - 1; i > 0; i--) {
       const head = parts.slice(0, i).join(' '), normalized = qnorm(head);
       if (key === 'keyword' ? textRows(head).length :
-        keywordIndex.match(normalized).some(t => t.key === key && t.forms.includes(normalized)))
+        keywordIndex.match(normalized).some(t => matchesField(t, key) && t.forms.includes(normalized)))
         return [...typedTerms(prefix[0] + head), ...typedTerms(parts.slice(i).join(' '))];
     }
-    if (key === 'keyword') return [{ key, text }];
+    if (key === 'keyword') return [{ key, text, explicitKeyword: true }];
     return [{ key, text, unmatched: true }];
   }
   if (key === 'show') return exact.map(t => showTerm(nodes[t.identity]));
+  if (exact[0].field) return exact;
   if (key === 'episodeTitle' && exact.length === 1) return chooseFor([], exact[0]);
   if (key === 'episodeTitle' || (key === 'person' && exact.length > 1))
     return [{ key, text, exactField: true }];
@@ -282,7 +283,7 @@ function suggest(more = false) {
     hint = '可连续选择，选好后点「搜索」或按回车';
   } else {
     let arr = key ? rankWords(key, draft, scope, restricted, actorCount) : [];
-    if (prefix) arr = arr.filter(({ t }) => t.key === namedFields[prefix[1]]);
+    if (prefix) arr = arr.filter(({ t }) => matchesField(t, namedFields[prefix[1]]));
     const p = !prefix && actorQuery(word),
       valid = p && !p.error;
     const ts = valid ? termsFor(asView(p, word)) : [];
@@ -384,10 +385,11 @@ function stageInput() {
 }
 function eraseChip(i) {
   const wasApplied = pop.hidden && !dirty;
-  const lead = draft.find((t) => t.key === 'person' || (t.key === 'keyword' && compileWord(t).person));
-  const removeLead = draft[i] === lead;
+  const actors = relationGroups(draft).get('person');
+  const removeLead = i === actors?.indices[0] && actors.mode === 'all';
   draft.splice(i, 1);
-  if (removeLead) draft = draft.filter((t) => t.key !== 'guest');
+  draft = normalizedTerms(draft);
+  if (removeLead || !relationGroups(draft).has('person')) draft = draft.filter((t) => t.key !== 'guest');
   if (draft.some(t => t.key === 'sameEpisode') && !(vfPlan(draft)?.actorNames?.length > 1))
     draft = draft.filter(t => t.key !== 'sameEpisode');
   if (wasApplied) return searchTerms(draft);
@@ -401,6 +403,22 @@ function submitBar() {
   return searchTerms(mergeTerms(draft, typedTerms(q)));
 }
 function initBar() {
+  basket.addEventListener('focusin', e => {
+    if (e.target.matches('select')) showPopup(false);
+  });
+  basket.addEventListener('change', e => {
+    const field = e.target.dataset.relation;
+    const groups = relationGroups(draft), group = groups.get(field);
+    if (!group?.configurable) return;
+    group.mode = e.target.value;
+    draft = normalizedTerms(draft, groups);
+    if (field === 'person' && group.mode === 'any') draft = draft.filter(t => t.key !== 'sameEpisode');
+    chipRow();
+    choosing = true;
+    input.focus({ preventScroll: true });
+    choosing = false;
+    if (dirty && !input.value) input.placeholder = '按回车应用，或继续添加条件';
+  });
   input.setAttribute('role', 'combobox');
   input.setAttribute('aria-autocomplete', 'list');
   input.setAttribute('aria-controls', 'inlineOptions');
