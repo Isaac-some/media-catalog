@@ -48,8 +48,10 @@ const label = (n) =>
       : '第 ' + n.num + ' 集' + (n.name && !/^第\s*\d+\s*集$/.test(n.name) ? '《' + n.name + '》' : '');
 const full = (n) => family(n).map(label).join(' / '),
   levelName = (n) => (n.lv === 2 ? '第 ' + n.num + ' 集' : label(n));
+const inBounds = (value, [min, max]) =>
+  !!value && Number.isFinite(+value) && (min == null || value >= min) && (max == null || value <= max);
 const fits = (w, v, op) =>
-  !v || (!!w && { '≥': w >= v, '>': w > v, '=': w === v, '≤': w <= v, '<': w < v }[op]);
+  Array.isArray(v) ? inBounds(w, v) : !v || (!!w && { '≥': w >= v, '>': w > v, '=': w === v, '≤': w <= v, '<': w < v }[op]);
 for (let n of DATA.nodes) {
   for (const field of ['date', 'name', 'alt', 'imdb', 'desc']) n[field] ??= '';
   for (const field of ['actors', 'guests', 'genres']) n[field] ??= [];

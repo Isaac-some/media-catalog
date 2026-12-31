@@ -20,6 +20,7 @@
     'relations',
     'coverage',
     'filters',
+    'precise',
     'keywords',
     'results',
     'search',

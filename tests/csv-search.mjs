@@ -1,5 +1,6 @@
 // BASE_URL optionally points to the same demo deployed under a subdirectory.
 // Fixtures stay in browser memory. No CSV files are read from the user's device.
+import { addType, selectFilters } from './test-search.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
@@ -35,8 +36,8 @@ try {
   const modal = page.locator('#modal[open]');
   const header = modal.locator('#csvHeader'), column = modal.locator('#csvColumn');
   const field = modal.locator('#csvField'), apply = modal.locator('#csvApply');
-  const chip = page.locator('#queryTerms [data-field="csv"]');
-  const type = page.locator('#queryTerms [data-field="type"]');
+  const chip = page.locator('#appliedTerms [data-field="csv"]');
+  const type = page.locator('#appliedTerms [data-field="type"]');
   const home = () => page.locator('.brand').click();
   const open = async () => {
     await page.locator('#csvSearch').click();
@@ -65,10 +66,7 @@ try {
     await header.check();
     await confirm(kind);
   };
-  const search = async q => {
-    await page.locator('#q').fill(q);
-    await page.locator('#q').press('Enter');
-  };
+  const search = q => selectFilters(page,q);
   // Count unique originals on screen, compare all ownership records in the export.
   const scope = () => page.evaluate(() => {
     const { keys, total, selected } = resultScope();
@@ -152,7 +150,7 @@ try {
   console.log('✓ 表头、引号、换行、空值与重复值处理正确，两部作品命中 294 条，下载清单只含对应归属');
 
   for (const [kind,n] of [['海报',20],['预览片段',2]]) {
-    await search(kind);
+    await addType(page,kind);
     assert.equal(await chip.count(),1);
     assert.equal(await type.count(),1);
     await check(n,only(kind));
@@ -194,7 +192,7 @@ try {
   await column.waitFor();
   await mapping('show','取消更改后重新打开仍为片名');
   await modal.getByText('取消',{exact:true}).click();
-  await page.locator('#clearQ').click();
+  await page.locator('#appliedTerms [data-act="draftReset"]').click();
   assert.equal(await chip.count(),0);
   assert.ok(await page.locator('#side').isHidden());
   await importList('person',[' 张颂文 ','颂文','教父','3084','马龙白兰度','马龙· 白兰度']);
@@ -217,7 +215,7 @@ try {
   console.log('✓ 无表头首行保留，手动映射取消不覆盖，数据仅忽略首尾空白，不接受部分值或跨字段命中');
 
   await home();
-  await search('海报');
+  await addType(page,'海报');
   await open();
   await upload('序号,备注,演员,地区,片名\n1,教父,张颂文,中国,狂飙\n2,狂飙,马龙·白兰度,美国,教父');
   await column.selectOption('4');

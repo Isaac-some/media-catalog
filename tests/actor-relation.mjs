@@ -1,5 +1,6 @@
 // BASE_URL can target the same sample catalog hosted under a subdirectory.
 // Derive expected groups and export rows from independent single-actor searches.
+import { addType, applyFilters, openFilters, selectFilters } from './test-search.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chromium } from 'playwright';
@@ -22,19 +23,29 @@ try {
   await page.goto(base.href,{waitUntil:'domcontentloaded',timeout:60000});
   await page.locator('#main .showCard').first().waitFor({timeout:60000});
 
-  const relation = page.locator('#queryTerms select.actorRelation');
-  const actors = page.locator('#queryTerms [data-field="person"]');
-  const same = page.locator('#queryTerms [data-field="sameEpisode"]');
+  const relation = page.locator('#appliedTerms select.actorRelation');
+  const actors = page.locator('#appliedTerms [data-field="person"]');
+  const same = page.locator('#appliedTerms [data-field="sameEpisode"]');
   const toggleSame = page.locator('#main [data-act="verSame"]');
-  const submit = () => page.locator('#commit').click();
   const home = () => page.locator('.brand').click();
-  const enter = async text => {
-    await page.locator('#q').fill(text);
-    await page.locator('#q').press('Enter');
+  const enter = text => selectFilters(page,text,true);
+  const onlyGuests = async () => {
+    await openFilters(page);
+    await page.locator('#guest').check();
+    await applyFilters(page);
+  };
+  const addActors = async names => {
+    await openFilters(page);
+    await page.locator('#preciseField').selectOption('person');
+    for (const name of names) {
+      await page.locator('#preciseInput').fill(name);
+      await page.locator('#preciseOptions [data-field="person"]').getByText(name,{exact:true}).first().click();
+    }
+    await applyFilters(page);
   };
   const start = async names => {
     await home();
-    await enter(names.map(n=>'演员：'+n).join(' '));
+    await addActors(names);
     assert.equal(await actors.count(),names.length);
   };
   const mode = async value => {
@@ -44,7 +55,6 @@ try {
   };
   const change = async value => {
     await relation.first().selectOption(value);
-    await submit();
     await mode(value);
   };
   const sorted = items => [...new Set(items)].sort();
@@ -114,10 +124,10 @@ try {
     await checkCommon(names);
     await change('any');
     await checkAny(names);
-    await enter('海报');
+    await addType(page,'海报');
     await mode('any');
     await check(union(names).filter(k=>row(k)[2]==='海报'));
-    await page.locator('#queryTerms [data-field="type"]').click();
+    await page.locator('#appliedTerms [data-field="type"]').click();
     await checkAny(names);
     await change('all');
     await checkCommon(names);
@@ -128,7 +138,7 @@ try {
   await actors.filter({hasText:'秦昊'}).click();
   await mode(null);
   await check(singles.get('林鹏'));
-  await enter('演员：秦昊');
+  await addActors(['秦昊']);
   await checkCommon(['林鹏','秦昊']);
 
   const three = ['张颂文','秦昊','林鹏'];
@@ -156,18 +166,18 @@ try {
   }
   console.log('✓ 仅看同集与任一演员互斥');
 
-  const guest = page.locator('#queryTerms [data-field="guest"]');
+  const guest = page.locator('#appliedTerms [data-field="guest"]');
   await start(['王宏']);
-  await enter('客串');
+  await onlyGuests();
   const wangGuest = (await scope()).keys;
   assert.ok(wangGuest.length, '《狂飙》须有王宏的客串记录');
   await start(['张颂文','王宏']);
   await change('any');
-  await enter('客串');
+  await onlyGuests();
   assert.equal(await guest.count(),1);
   // 《狂飙》中高启强由张颂文饰演，王宏客串李青。两人的身份和角色不能拼接。
   await enter('角色：Gao Qiqiang');
-  const role = page.locator('#queryTerms [data-field="role"]');
+  const role = page.locator('#appliedTerms [data-field="role"]');
   assert.equal(await role.count(),1);
   await mode('any');
   await check([]);
@@ -189,21 +199,24 @@ try {
   // 《唐人街探案》高叶客串 1–4 集，张颂文客串 5–8 集，来牧宽执导 9–12 集。
   await start(['张颂文','高叶']);
   await change('any');
-  await enter('客串');
+  await onlyGuests();
   assert.ok((await scope()).total > 0);
-  await page.locator('#q').fill('来牧宽');
-  await page.locator('[data-act^="draftAdd:"][data-field^="fx_director_"]')
-    .filter({hasText:'单集导演 · 来牧宽'}).click();
-  await submit();
+  await openFilters(page);
+  if (!await page.locator('#fxMore').evaluate(el=>el.open))
+    await page.locator('#fxMore summary').click();
+  const director = page.locator('#filters [data-fx-field="director"]');
+  await director.getByRole('searchbox').fill('来牧宽');
+  await director.locator('.fxMatches').getByText('单集导演 · 来牧宽',{exact:true}).click();
+  await applyFilters(page);
   await mode('any');
-  assert.equal(await page.locator('#queryTerms [data-field^="fx_director_"]').count(),1);
+  assert.equal(await page.locator('#appliedTerms [data-field^="fx_director_"]').count(),1);
   await check([]);
   await filmography([]);
   console.log('✓ 单集导演与任一客串演员必须在同一集匹配，片单同步排除');
 
   // 《绝命毒师》二人仅第 4 季第 1 集同集，首位演员的客串记录在第 2、3 季。
   await start(['鲍勃·奥登科克','John Lawlor']);
-  await enter('客串');
+  await onlyGuests();
   assert.ok((await scope()).total > 0);
   await toggleSame.click();
   assert.equal(await same.count(),1);
@@ -218,7 +231,7 @@ try {
     name:'演员.csv',mimeType:'text/csv',buffer:Buffer.from(['演员',...three].join('\n')),
   });
   await page.locator('#csvApply').click();
-  assert.equal(await page.locator('#queryTerms [data-field="csv"]').count(),1);
+  assert.equal(await page.locator('#appliedTerms [data-field="csv"]').count(),1);
   await mode(null);
   await check(union(three));
   assert.deepEqual(errors,[]);

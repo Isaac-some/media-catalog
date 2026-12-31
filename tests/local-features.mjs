@@ -1,4 +1,5 @@
 // Run on the local sample machine with CATALOG_CLIPS_DIR set. No video is copied or published.
+import { selectFilters } from './test-search.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
@@ -32,8 +33,7 @@ try {
   const search = async query => {
     const n = requests.length;
     await click('home');
-    await page.locator('#q').fill(query);
-    await page.locator('#q').press('Enter');
+    await selectFilters(page,query);
     assert.equal(requests.length,n);
     assert.equal(await page.locator('video, iframe').count(),0);
   };

@@ -1,4 +1,5 @@
 // Exercise the same controls on the local static app or a deployed sample catalog.
+import { addType, selectFilters } from './test-search.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chromium } from 'playwright';
@@ -21,7 +22,7 @@ try {
   await page.goto(base.href,{waitUntil:'domcontentloaded',timeout:60000});
   await page.locator('#main .showCard').first().waitFor({timeout:60000});
 
-  const bar = page.locator('#queryTerms'), panel = page.locator('#filters');
+  const bar = page.locator('#appliedTerms'), panel = page.locator('#filters');
   const choose = (root,key) => root.locator('select.termRelation[data-relation="'+key+'"]');
   const mode = async (root,key,expected) => {
     const selector = choose(root,key);
@@ -30,14 +31,10 @@ try {
   };
   const change = async (root,key,value) => {
     await choose(root,key).first().selectOption(value);
-    if (root === bar) await page.locator('#commit').click();
     await mode(root,key,value);
   };
   const home = () => page.locator('.brand').click();
-  const enter = async query => {
-    await page.locator('#q').fill(query);
-    await page.locator('#q').press('Enter');
-  };
+  const enter = query => selectFilters(page,query,true);
   const open = async () => {
     await page.locator('#main [data-act="filter"]').click();
     if (!await panel.locator('#fxMore').evaluate(el=>el.open))
@@ -162,8 +159,7 @@ try {
   await enter('演员：秦昊 演员：林鹏');
   const actor = bar.locator('select.actorRelation').first();
   await actor.selectOption('any');
-  await page.locator('#commit').click();
-  await enter('海报');
+  await addType(page,'海报');
   await check(assets('海报'),'任一演员与海报交集');
   await open();
   await panel.locator('input[name="type"][value="预览片段"]').check();
@@ -192,7 +188,6 @@ try {
     await one(left + ' ' + right);
     await mode(bar,key,'all');
     await choose(bar,key).first().selectOption('any');
-    await page.keyboard.press('Enter');
     await mode(bar,key,'any');
     await check([...a,...b],key+' 的或按各自命中合并');
   }

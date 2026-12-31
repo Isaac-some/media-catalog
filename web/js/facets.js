@@ -95,13 +95,7 @@ function fxMatch(n, fx) {
           : key === 'runtime'
             ? (n.lv === 2 || n.kind === '电影') && n.min
             : tm(w)[key === 'rating' ? '评分' : '总集数'];
-      if (
-        !x ||
-        !Number.isFinite(+x) ||
-        (values[0] != null && x < values[0]) ||
-        (values[1] != null && x > values[1])
-      )
-        return false;
+      if (!inBounds(x, values)) return false;
     } else {
       if (!fxCache) fxIndex();
       if (
@@ -168,7 +162,7 @@ function fxRemove(fx, key) {
 }
 function fxHTML() {
   return (
-    '<details id="fxMore"><summary><strong>更多作品条件</strong><span id="fxCount"></span><span class="fxTeaser">题材、地区、导演、评分等</span>' +
+    '<details id="fxMore"><summary><strong>更多作品条件</strong><span id="fxCount"></span><span class="fxTeaser">年份、题材、导演、评分、时长等</span>' +
     ic('ChevronDown', 16) +
     '</summary><div id="fxBody"></div></details>'
   );
@@ -176,7 +170,7 @@ function fxHTML() {
 function fxInit(s) {
   const root = $('#fxMore'),
     body = $('#fxBody'),
-    state = s?.fx || {},
+    state = s?.year ? {year:[+s.year,+s.year], ...s.fx} : s?.fx || {},
     catalog = fxIndex();
   const selected = new Set(
     fxTerms(state)
@@ -399,6 +393,25 @@ function fxInit(s) {
   }
   fxShowTags();
 }
+// 各数值字段共用同一组边界规则。空白不限制该端，两端相同表示精确值。
+function readBounds(fields, [label, min, max, integer]) {
+  function error(el, message) {
+    const more = el.closest('details');
+    if (more) more.open = true;
+    el.focus();
+    throw Error(message);
+  }
+  const values = fields.map((el) => (el.value === '' ? null : +el.value));
+  values.forEach((v, i) => {
+    if (v != null && (v < min || (max != null && v > max) || (integer && !Number.isInteger(v))))
+      error(fields[i], '请检查' + label + '，范围为 ' + min +
+        (max != null ? '–' + max : ' 及以上') + (integer ? '，仅限整数' : '') + '。');
+  });
+  if (values.every((v) => v == null)) return null;
+  if (values.every((v) => v != null) && values[0] > values[1])
+    error(fields[0], label + '的最小值不能大于最大值。');
+  return values;
+}
 function fxRead() {
   const body = $('#fxBody');
   if (!body) return {};
@@ -411,26 +424,9 @@ function fxRead() {
   for (const q of body.querySelectorAll('.fxLookup input'))
     if (q.value.trim())
       fxError(q, '请在候选列表中选取' + fxSearch[q.closest('.fxLookup').dataset.fxField] + '，或清空输入。');
-  for (const [f, [label, min, max, integer]] of Object.entries(fxRanges)) {
-    const fields = [...body.querySelectorAll('[data-fx-range="' + f + '"]')],
-      values = fields.map((el) => (el.value === '' ? null : +el.value));
-    values.forEach((v, i) => {
-      if (v != null && (v < min || (max != null && v > max) || (integer && !Number.isInteger(v))))
-        fxError(
-          fields[i],
-          '请检查' +
-            label +
-            '，范围为 ' +
-            min +
-            (max != null ? '–' + max : ' 及以上') +
-            (integer ? '，仅限整数' : '') +
-            '。',
-        );
-    });
-    if (values.every((v) => v == null)) continue;
-    if (values.every((v) => v != null) && values[0] > values[1])
-      fxError(fields[0], label + '的最小值不能大于最大值。');
-    result[f] = values;
+  for (const [f, rules] of Object.entries(fxRanges)) {
+    const values = readBounds([...body.querySelectorAll('[data-fx-range="' + f + '"]')], rules);
+    if (values) result[f] = values;
   }
   return result;
 }

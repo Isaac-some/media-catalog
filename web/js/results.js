@@ -23,7 +23,7 @@ function emptyReason(total) {
   if (actorMode() && !rosterList.length)
     return '没有同时符合这些条件的演员名单记录。请检查剧名、年份或同剧演员。';
   if (!st.autoLevel && !available.length && (st.type !== '全部' || st.types.length))
-    return '当前条件下没有匹配的资源。可移除搜索框中的资源类型后重新搜索，或在「筛选」中修改分类。';
+    return '当前条件下没有匹配的资源。可移除已用条件，或在「筛选」中修改资源类型。';
   if (vids.includes(kind) && !st.width && !st.height && !st.fmt)
     return '当前范围没有' + kind + '，可以切回「全部」查看已有资料和素材。';
   if (st.fileId) return '原件 ' + esc(st.fileId) + ' 不符合其他条件，请核对用途、归属或尺寸。';
@@ -157,7 +157,7 @@ function render(pos = 0) {
   buildCounts();
   prepareWorks();
   tree();
-  main.innerHTML = '<div class="inner">' + crumbs() + layout() + '</div>';
+  main.innerHTML = '<div class="inner">' + crumbs() + '<div class="terms" id="appliedTerms"></div>' + layout() + '</div>';
   if (pos || main.scrollTop) main.scrollTop = pos;
   observeThumbnails(main);
   syncBar();

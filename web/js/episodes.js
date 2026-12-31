@@ -59,7 +59,7 @@ function mediaTabs() {
             (on ? '<strong>' + nf(num) + '</strong>' : nf(num)) +
             '</small>',
           'tab' + (on ? ' on' : '') + (num ? '' : ' muted'),
-          excluded ? '当前检索未包含' + k + '，可在搜索框或筛选中修改资源类型' : k + ' ' + num,
+          excluded ? '当前检索未包含' + k + '，可在「筛选」中修改资源类型' : k + ' ' + num,
           'aria-pressed="' + on + '"' + (excluded ? ' disabled' : ''),
         );
       })

@@ -1,4 +1,5 @@
 // Exercise the real UI and downloads without contacting an external player in CI.
+import { selectFilters } from './test-search.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
@@ -34,12 +35,7 @@ try {
   assert.deepEqual(previews.map(x=>x.key).sort(), works.map(w=>w.key).sort());
   const byKey = new Map(previews.map(x=>[x.key,x]));
   const click = act => page.locator('[data-act="'+act+'"]:visible').first().click();
-  const search = async text => {
-    const input=page.locator('#q');
-    await input.press('Control+a');
-    await input.fill(text);
-    await input.press('Enter');
-  };
+  const search = text => selectFilters(page,text);
   const download = async act => {
     const [file] = await Promise.all([page.waitForEvent('download'),click(act)]);
     return (await readFile(await file.path(),'utf8')).replace(/^\uFEFF/,'');

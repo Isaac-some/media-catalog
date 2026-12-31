@@ -1,7 +1,17 @@
 'use strict';
 const vfKeys = ['type', 'fmt', 'quality', 'edition', 'complete', 'sameEpisode'];
+const dimensions = {width:'op', height:'hOp'};
+function dimensionTerm(key, value, op) {
+  const label = termKinds[key];
+  if (!Array.isArray(value)) return { key, text: label + op + value };
+  const [min, max] = value;
+  const text = min == null ? '≤' + max : max == null ? '≥' + min : min === max ? '=' + min : min + '–' + max;
+  return { key, text: label + text, bounds: value };
+}
 function vfTerms(s) {
   const ts = [];
+  for (const [key, op] of Object.entries(dimensions))
+    if (s[key]) ts.push(dimensionTerm(key, s[key], s[op]));
   for (const [key, values] of [
     ['quality', s.qualities],
     ['edition', s.editions],
@@ -14,7 +24,7 @@ function vfTerms(s) {
   return ts.concat(fxTerms(s.fx));
 }
 function vfPlan(terms) {
-  // 顶栏的题材和筛选面板共用一套求值规则。
+  // 将题材统一为筛选面板使用的字段。
   terms = normalizedTerms(terms.map(t => {
     if (t.key !== 'genre' || t.unmatched) return t;
     const item = fxIndex().find(it => it.field === 'genre' && it.name === t.text);
@@ -31,7 +41,7 @@ function vfPlan(terms) {
     const rows = uniq(alternatives.flatMap(keywordRows));
     words.push({ term: alternatives[0], terms: alternatives, ...wordTargets(rows) });
   }
-  const core = terms.filter((t) => !isWord(t) && !vfKeys.includes(t.key) && !t.key.startsWith('fx_'));
+  const core = terms.filter((t) => !isWord(t) && !t.bounds && !vfKeys.includes(t.key) && !t.key.startsWith('fx_'));
   // 候选已携带作品标识，不能再用片名反查，否则同名剧、电影会串在一起。
   const isWork = (t) => t.key === 'show' && nodes[t.identity]?.lv === 0;
   const titles = core.filter(isWork).map((t) => nodes[t.identity]);
@@ -54,7 +64,8 @@ function vfPlan(terms) {
         words.push({ term, people: matches });
         continue;
       }
-      const word = compileWord(term, canOpenWork, !keywords.includes(term));
+      const word = compileWord(term, canOpenWork, !keywords.includes(term) ||
+        (keywords.length === 1 && !core.some(t => t.key === 'person')));
       if (word.person && core.some(t => t.key === 'person' && t.text === word.person)) continue;
       words.push(word);
       if (word.person) people.push(word.person);
@@ -65,6 +76,9 @@ function vfPlan(terms) {
   const p = core.length || titles.length || people.length
     ? actorQuery(q, titles, people, {actorAny, roleAny}) : { ...clean(), ids: null };
   if (!p || p.error) return p;
+  // 上下限是同一个原件条件，回显、移除时也按一个条件处理。
+  for (const term of terms)
+    if (term.bounds && Object.hasOwn(dimensions, term.key)) p[term.key] = term.bounds;
   // 零结果时也保留角色原名中的空格和大小写，便于改成「或」继续查找。
   const roles = core.filter(t => t.key === 'role');
   if (roles.length && p.subjects)
@@ -80,7 +94,7 @@ function vfPlan(terms) {
   p.sameEpisode = !actorAny && !!list('sameEpisode').length && p.actorNames.length > 1;
   p.formats = fmts.length > 1 ? fmts : [];
   p.fmt = fmts.length === 1 ? fmts[0] : '';
-  if (types.length || fmts.length || verActive(p) || p.fx.runtime || p.fx.director || p.fx.writer) {
+  if (types.length || fmts.length || p.width || p.height || verActive(p) || p.fx.runtime || p.fx.director || p.fx.writer) {
     p.types = types.length > 1 ? types : [];
     p.type = types.length === 1 ? types[0] : '全部';
     p.autoLevel = false;
@@ -113,22 +127,17 @@ function vfPicker() {
       .join('') +
     '</div>';
   const row = (label, html) => '<div class="vfRow"><b>' + label + '</b>' + html + '</div>';
-  const dim = (id, op, label) =>
-    '<div class="vfNumber"><select id="' +
-    op +
-    '" aria-label="' +
-    label +
-    '比较方式">' +
-    ['≥', '>', '=', '≤', '<']
-      .map((o) => '<option ' + (s[op] === o ? 'selected' : '') + '>' + esc(o) + '</option>')
-      .join('') +
-    '</select><input id="' +
-    id +
-    '" type="number" min="1" placeholder="不限" value="' +
-    (s[id] || '') +
-    '" aria-label="素材' +
-    label +
-    '"><small>px</small></div>';
+  const dim = (key) => {
+    const op = dimensions[key], label = termKinds[key], value = s[key];
+    const paired = !value || Array.isArray(value);
+    const options = ['区间', '≥', '>', '=', '≤', '<'].map(o =>
+      '<option' + (o === (paired ? '区间' : s[op]) ? ' selected' : '') + '>' + esc(o) + '</option>').join('');
+    return row(label, '<div class="vfNumber"><select id="' + op + '" aria-label="' +
+      label + '比较方式">' + options + '</select><input id="' + key + '" type="number" step="any" aria-label="素材' +
+      label + '" value="' + (paired ? value?.[0] ?? '' : value) + '">' +
+      '<span>至</span><input id="' + key + 'Max" type="number" step="any" placeholder="最大值" aria-label="素材' +
+      label + '最大值" value="' + (value?.[1] ?? '') + '"><small>px</small></div>');
+  };
   const check = (id, txt) =>
     '<label class="vfToggle"><input id="' +
     id +
@@ -139,11 +148,7 @@ function vfPicker() {
     '</label>';
   const type = s.autoLevel ? [] : s.types.length ? s.types : [s.type];
   const formats = uniq([...DATA.files, ...clips].map((x) => x.fmt?.toUpperCase()).filter(Boolean));
-  const sizes =
-    '<div class="vfDims">' +
-    row('宽度', dim('width', 'op', '宽度')) +
-    row('高度', dim('height', 'hOp', '高度')) +
-    '</div>';
+  const sizes = '<div class="vfDims">' + dim('width') + dim('height') + '</div>';
   const sort =
     '<select id="sort" aria-label="排序">' +
     ['默认顺序', '宽度从大到小', '宽度从小到大']
@@ -169,16 +174,12 @@ function vfPicker() {
         (editions.length ? row('版本', chip('edition', editions, s.editions)) : '') +
         (scope?.lv !== 2 || s.complete ? check('complete', verLabel(s)) : '') +
         '<p>同一规格满足任一值即可，不同字段须同时满足。筛选不会改变已选清单。</p></section>'
-      : '') +
-    (s.actorNames.length > 1 && !actorUnion(s)
-      ? '<section class="vfSection">' +
-        check('sameEpisode', '仅看所有已选演员都有单集名单记录的集') +
-        '</section>'
       : '');
   openPanel(
     'pop vfPanel',
-    head('筛选与排序') +
+    head('条件筛选') +
       '<form id="filters"><div class="mBody">' +
+      preciseHTML() +
       block +
       fxHTML() +
       '<div class="vfSort">' +
@@ -188,22 +189,39 @@ function vfPicker() {
       '<button type="submit" class="primary">应用筛选</button></div></form>',
   );
   fxInit(s);
+  preciseInit(draft);
   const f = $('#filters');
+  for (const [key, id] of Object.entries(dimensions)) {
+    const op = $('#' + id), min = $('#' + key), max = $('#' + key + 'Max');
+    op.onchange = () => {
+      const paired = op.value === '区间';
+      min.placeholder = paired ? '最小值' : '不限';
+      max.previousElementSibling.hidden = max.hidden = max.disabled = !paired;
+    };
+    op.onchange();
+  }
   f.onsubmit = (e) => {
     e.preventDefault();
-    let fx;
+    let fx, precise;
     const alert = $('#vfError');
+    const sizes = [];
     try {
+      precise = preciseRead();
       fx = fxRead();
+      for (const [key, id] of Object.entries(dimensions)) {
+        const op = $('#' + id).value, min = $('#' + key), max = $('#' + key + 'Max');
+        const values = readBounds(op === '区间' ? [min, max] : [min], [termKinds[key], 1, null, true]);
+        if (values) sizes.push(dimensionTerm(key, op === '区间' ? values : values[0], op));
+      }
     } catch (err) {
       alert.textContent = err.message;
       return;
     }
     const chosen = (k) => Array.from(f.querySelectorAll('input[name="' + k + '"]:checked'), (el) => el.value);
-    let ts = draft.filter(
-      (t) => !vfKeys.includes(t.key) && !['width', 'height', 'genre'].includes(t.key) && !t.key.startsWith('fx_'),
+    const ts = draft.filter(
+      (t) => !preciseKeys.has(t.key) && !vfKeys.includes(t.key) && !['width', 'height', 'genre', 'year'].includes(t.key) && !t.key.startsWith('fx_'),
     );
-    if (fx.year) ts = ts.filter((t) => t.key !== 'year');
+    ts.unshift(...precise);
     const types = chosen('type');
     if (
       (chosen('quality').length || chosen('edition').length || $('#complete')?.checked) &&
@@ -215,23 +233,22 @@ function vfPicker() {
     }
     for (const k of ['type', 'fmt', 'quality', 'edition'])
       for (const text of chosen(k)) ts.push({ key: k, text });
-    for (const k of ['complete', 'sameEpisode'])
-      if ($('#' + k)?.checked) ts.push({ key: k, text: k === 'complete' ? verLabel(s) : '同集' });
-    for (const [key, id] of [
-      ['width', 'op'],
-      ['height', 'hOp'],
-    ])
-      if ($('#' + key).value) ts.push({ key, text: termKinds[key] + $('#' + id).value + $('#' + key).value });
-    ts.push(...fxTerms(fx));
+    if ($('#complete')?.checked) ts.push({ key: 'complete', text: verLabel(s) });
+    ts.push(...sizes, ...fxTerms(fx));
     const order = $('#sort').value;
     closePanel();
     searchTerms(ts, order);
   };
   $('#modal [data-act=vfReset]').onclick = () => {
     f.querySelectorAll('input[type=checkbox]').forEach((el) => (el.checked = false));
-    $('#width').value = $('#height').value = '';
-    for (const k of ['op', 'hOp', 'sort']) $('#' + k).selectedIndex = 0;
+    for (const [key, id] of Object.entries(dimensions)) {
+      $('#' + key).value = $('#' + key + 'Max').value = '';
+      $('#' + id).selectedIndex = 0;
+      $('#' + id).onchange();
+    }
+    $('#sort').selectedIndex = 0;
     $('#vfError').textContent = '';
     fxInit({});
+    preciseInit(draft.filter(t => t.key === 'keyword'));
   };
 }

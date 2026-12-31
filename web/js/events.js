@@ -160,10 +160,6 @@ function init() {
         archiveBatch(batch);
         return render(old.scroll);
       }
-      case 'termMore':
-        return showMoreTerms?.();
-      case 'termChoice':
-        return chooseTerm(+p);
       case 'remove': {
         save();
         st.raw = null;
@@ -193,8 +189,9 @@ function init() {
         return closePanel();
       case 'help':
         return help();
+      case 'thisExport':
       case 'tray':
-        return tray();
+        return switchExportScope(a === 'tray');
       case 'export':
         return resultExport();
       case 'more':

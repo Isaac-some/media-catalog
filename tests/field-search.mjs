@@ -38,8 +38,9 @@ try {
   await page.locator('#main .showCard').first().waitFor({timeout:30000});
   const input = page.locator('#q');
   const submit = page.locator('#commit');
-  const chip = field => page.locator('#queryTerms [data-field="'+field+'"]');
-  const option = field => page.locator('#inlineOptions [data-field="'+field+'"]');
+  const chip = field => page.locator('#appliedTerms [data-field="'+field+'"]');
+  const open = () => page.locator('#main [data-act=filter]').click();
+  const apply = () => page.locator('#filters button[type=submit]').click();
   const count = kind => page.locator('#main [data-act="kind:'+kind+'"] small').innerText();
   const works = async () => {
     const names = await page.locator('#side .navScroll > .seasonRow > .treeRow > span').allTextContents();
@@ -51,124 +52,88 @@ try {
     await input.fill(word);
   };
   const posters = async () => {
-    await input.fill('海报');
-    await option('type').filter({hasText:'海报'}).first().click();
-    await submit.click();
-    assert.match(await chip('type').innerText(),/海报/);
-    assert.equal(await count('全部'),await count('海报'));
+    await open();
+    await page.locator('#filters input[name=type][value=海报]').check();
+    await apply();
+    assert.match(await chip('type').innerText(), /海报/);
+    assert.equal(await count('全部'), await count('海报'));
   };
-
   await begin(actor);
-  for (const field of ['person','show','role','episodeTitle'])
-    assert.ok(await option(field).filter({hasText:actor}).count(),field+' 候选缺失');
-  await option('person').filter({hasText:actor}).first().click();
+  assert.equal(await page.locator('#searchForm [data-field], [data-act=draftOpen]').count(),0);
+  await page.locator('#inlineOptions button').getByText(actor,{exact:true}).click();
   await submit.click();
+  assert.equal(await input.inputValue(),actor);
+  assert.equal(await chip('person').count(),0);
+  const all = await works();
+  for (const name of [...otherWorks,'狂飙']) assert.ok(all.includes(name),'模糊搜索应包含 '+name);
+  const total = await count('全部');
+  await open();
+  await page.locator('#preciseKeywords [data-precise-convert][data-field=person]').first().click();
+  await apply();
+  assert.equal(await input.inputValue(),'');
   assert.equal(await chip('person').textContent(),'演员：张颂文');
-  assert.equal(await chip('keyword').count(),0);
   const actorWorks = await works();
-  assert.ok(actorWorks.includes('狂飙'), '演员名单应包含《狂飙》');
+  assert.ok(actorWorks.includes('狂飙'));
   for (const name of otherWorks) assert.ok(!actorWorks.includes(name),'演员条件混入 '+name);
-  const actorTotal = await count('全部');
+  assert.deepEqual(all, [...actorWorks,...otherWorks].sort());
   const actorPosters = await count('海报');
-  await begin('演员：'+actor);
-  await input.press('Enter');
-  assert.match(await chip('person').innerText(),/张颂文/);
-  assert.deepEqual(await works(),actorWorks);
-  assert.equal(await count('全部'),actorTotal);
   await posters();
   assert.equal(await count('全部'),actorPosters);
   assert.deepEqual(await works(),actorWorks);
-  console.log('✓ 选择演员和输入「演员：张颂文」范围相同，追加海报不混入同名片名、角色或集名');
+  await chip('type').click();
+  assert.equal(await chip('type').count(),0);
+  assert.deepEqual(await works(),actorWorks);
+  console.log('✓ 同名的演员、作品、角色和集名都可模糊搜索，转为演员后只查名单，海报仅来自对应作品');
 
   for (const [field,work] of Object.entries(matches)) {
-    await begin(actor);
-    await option(field).filter({hasText:actor}).click();
-    await submit.click();
-    if (field === 'show') assert.ok((await chip('show').innerText()).includes(title));
+    await page.locator('.brand').click();
+    await open();
+    await page.locator('#preciseField').selectOption(field);
+    await page.locator('#preciseInput').fill(actor);
+    await page.locator('#preciseOptions [data-field='+field+']').filter({hasText:actor}).first().click();
+    await apply();
+    if (field==='show') assert.ok((await chip('show').innerText()).includes(title));
     assert.equal(await chip('person').count(),0);
-    assert.equal(await chip('keyword').count(),0);
-    assert.deepEqual(await works(),[work],field+' 只应定位到对应作品');
+    assert.deepEqual(await works(),[work], field+' 只应定位到对应作品');
   }
   console.log('✓ 选择片名、角色、集名候选分别定位到不同作品');
-  await begin('片名：'+title);
-  await input.press('Enter');
-  assert.deepEqual(await works(),[title], '手动指定片名应匹配到 1 部作品');
-  assert.ok((await chip('show').innerText()).includes(title));
-  console.log('✓ 选择片名和直接输入片名条件只返回指定作品');
 
-  await begin('演员：教父');
-  await input.press('Enter');
-  assert.deepEqual(await works(),[], '未找到演员时不能回退到同名电影');
-  assert.equal(await count('全部'),'0');
-  assert.equal(await page.locator('#main .showCard').count(),0);
-  console.log('✓ 演员条件没有对应演员时返回 0 条，不回退到电影《教父》');
-
-  for (const [query, amount] of [
-    ['演员:张颂文＋片名：狂飙＋资源类型：海报','19'],
-    ['演员：张颂文 海报',actorPosters],
-    ['演员：张颂文 客串','22'],
-    ['张颂文 高叶 同集','201'],
-    ['演员：张颂文 演员：高叶 同集','201'],
-    ['片名：狂飙 资源类型：集','39'],
-    ['片名：教父 资源类型：电影','1'],
-  ]) {
-    await begin(query);
+  for (const q of ['演员：张颂文','海报','4K','2023','宽度≥1920','Breaking Bad','24']) {
+    await begin(q);
     await input.press('Enter');
-    assert.equal(await count('全部'),amount,query);
+    assert.equal(await input.inputValue(),q);
+    assert.deepEqual(await page.evaluate(()=>draft.map(t=>t.key)),['keyword'],q+' 不应变成字段筛选');
+    if (q==='海报') assert.equal(await count('全部'),'0');
+    if (q==='Breaking Bad') assert.ok((await works()).includes('绝命毒师'));
+    if (q==='24') assert.ok((await works()).length<24,'编号中的数字不应匹配片名');
   }
-  await begin(actor);
-  await input.press('Tab');
-  await submit.click();
-  assert.equal(await chip('person').textContent(),'演员：张颂文');
-  assert.equal(await count('全部'),actorTotal);
-  await input.fill('客串');
+  await begin('颂文');
   await input.press('Enter');
-  assert.equal(await count('全部'),'22');
-  console.log('✓ 中英文标点、键盘选词、追加客串和同集保留字段范围');
-
-  const combined = [...actorWorks,...otherWorks].sort();
-  await begin(actor);
-  await input.press(',');
-  await input.fill('海报');
-  await submit.click();
-  const commaTotal = await count('全部');
-  assert.equal(await chip('keyword').textContent(),'关键词：张颂文');
-  assert.ok(+commaTotal > +actorPosters);
-  for (const query of ['关键词：张颂文 海报','海报 关键词：张颂文','张颂文,海报']) {
-    await begin(query);
-    await submit.click();
-    assert.equal(await count('全部'),commaTotal,query);
-  }
-  for (const [word, enter] of [[actor,true],['颂文',false]]) {
-    await begin(word);
-    if (enter) await input.press('Enter');
-    else await submit.click();
-    assert.equal(await chip('keyword').count(),1,word+' 未选词时应保留为关键词');
-    assert.ok((await chip('keyword').innerText()).includes(word));
-    assert.equal(await chip('person').count(),0);
-    assert.equal(await chip('show').count(),0);
-    assert.deepEqual(await works(),combined,word+' 应覆盖演员、片名、角色和集名');
-    const total = await count('全部');
-    await posters();
-    assert.ok((await chip('keyword').innerText()).includes(word));
-    const narrowed = await works();
-    assert.ok(narrowed.includes(title) && narrowed.includes('狂飙'));
-    assert.ok(narrowed.every(k=>combined.includes(k)));
-    await chip('type').click();
-    await submit.click();
-    assert.equal(await chip('type').count(),0);
-    assert.deepEqual(await works(),combined);
-    assert.equal(await count('全部'),total);
-    console.log('✓ 未选词直接检索「'+word+'」跨类匹配，追加和移除海报可恢复原结果');
-  }
-  await chip('keyword').click();
-  await submit.click();
-  assert.equal(await page.locator('#queryTerms .term').count(),0);
+  assert.equal(await count('全部'),total);
+  await posters();
+  assert.ok(Number(await count('全部'))>Number(actorPosters));
+  await begin('张颂文、绝命毒师');
+  await input.press('Enter');
+  assert.deepEqual(await works(),['绝命毒师']);
+  await open();
+  await page.locator('#preciseKeywords [data-relation=keyword]').selectOption('any');
+  await apply();
+  assert.equal(await page.locator('#appliedTerms [data-relation=keyword]').inputValue(),'any');
+  await page.locator('#appliedTerms [data-relation=keyword]').selectOption('all');
+  assert.deepEqual(await works(),['绝命毒师']);
+  await page.locator('#appliedTerms [data-relation=keyword]').selectOption('any');
+  assert.ok((await works()).includes('狂飙'));
+  await chip('keyword').last().click();
+  assert.equal(await input.inputValue(),actor);
+  assert.deepEqual(await works(),all);
+  await page.locator('#clearQ').click();
+  assert.equal(await input.inputValue(),'');
+  assert.equal(await page.locator('#appliedTerms .term').count(),0);
   assert.ok(await page.locator('#side').isHidden());
   assert.equal(await page.locator('#main h1').first().innerText(),'全部作品');
   assert.deepEqual(errors,[]);
+  console.log('✓ 数值和类型不自动转精准条件，英文原名、关键词交并及清空有效');
 } finally {
   await browser.close();
   site.close();
-  site.closeAllConnections();
 }

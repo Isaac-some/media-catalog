@@ -131,8 +131,37 @@ function selNode(n) {
 let exportDraft;
 function resultExport() {
   const { keys, selected } = resultScope();
-  if (!keys.size) return;
+  if (!keys.size) return st.picked.size ? tray() : undefined;
   startExport(keys, selected ? '本次已选' : st.searched ? '命中清单' : '当前范围', false);
+}
+// 在同一个导出窗口里核对不同范围。只有主动切换才能导出历史勾选。
+function switchExportScope(cumulative) {
+  const previous = exportDraft;
+  if (previous.cumulative === cumulative) return;
+  if (previous.other) {
+    selOpened.clear();
+    exportDraft = previous.other;
+    drawExport();
+  } else {
+    if (cumulative) tray();
+    else resultExport();
+    // 管理清单时如果改过实际勾选，原来的本次范围需重新计算。
+    if (previous.changed) return;
+    previous.other = exportDraft;
+    exportDraft.other = previous;
+  }
+}
+function exportScopePicker() {
+  const { cumulative, base } = exportDraft;
+  const current = resultScope();
+  if (!current.total || (!cumulative && !st.picked.size)) return '';
+  const all = cumulative ? base : st.picked;
+  const combined = !current.selected || all.size > current.keys.size;
+  return '<div class="exportScope" role="group" aria-label="导出范围">' +
+    btn('thisExport', current.selected ? '本次已选' : st.searched ? '本次命中' : '当前范围',
+      '', '', 'aria-pressed="' + !cumulative + '"') +
+    btn('tray', combined ? '累计清单 (' + nf(selTotals(all).count) + ')' : '管理勾选',
+      '', '', 'aria-pressed="' + cumulative + '"') + '</div>';
 }
 function tray() {
   startExport(st.picked, resultSelection().size < st.picked.size ? '累计清单' : '已选清单', true);
@@ -230,12 +259,12 @@ function drawExport(pos = 0) {
   const hint =
     '<p class="selGuide">' +
     (cumulative
-      ? '这里汇总历次勾选。'
+      ? '这里汇总历次勾选，取消项目会同步取消页面上的勾选。'
       : scope === '命中清单'
         ? '结果页未勾选，默认导出当前范围的全部命中。'
         : scope === '当前范围'
           ? '未勾选，默认导出当前范围的所有资料和素材，包含其他页的内容。'
-          : '仅导出本次在当前范围勾选的项目。') +
+          : '仅导出当前范围内的已选项目。此处调整只影响本次导出。') +
     '点作品名查看明细。' +
     (entries.some(w => draftBranch(w).length < selBranch(w).length) ? '只有确认扩大范围后，才会带出清单以外的资料和文件。' : '') +
     (entries.some(w => w.onlineVideos?.length) ? '预览片段可导出示例地址。「更多视频」中的链接仅供观看。' : '') + '</p>';
@@ -249,7 +278,7 @@ function drawExport(pos = 0) {
         ic('Info', 15) +
         '<span>含当前勾选以外的 ' +
         nf(selTotals(outside).count) +
-        ' 项。只需要当前范围时，请返回原页面导出。</span></div>';
+        ' 项。</span></div>';
   }
   const count =
     '<div class="selTotal"><b>CSV 共 ' +
@@ -283,6 +312,7 @@ function drawExport(pos = 0) {
     'drawer selDrawer',
     head(scope) +
       '<div class="mBody">' +
+      exportScopePicker() +
       top +
       hint +
       alert +
@@ -308,6 +338,8 @@ function changeDraft(keys, add) {
     // 累计清单的普通编辑仍同步到原勾选。临时扩大的剧目只改本次导出。
     const n = selUses.get(k)?.node || nodes[k];
     if (d.cumulative && !d.expanded.has(n.show.key)) {
+      d.changed = true;
+      d.other = null;
       if (add) st.picked.add(k);
       else st.picked.delete(k);
       for (const [batch, original] of d.batches) {

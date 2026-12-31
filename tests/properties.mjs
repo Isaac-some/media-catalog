@@ -1,5 +1,6 @@
 // These checks use the application scripts loaded by Chrome, not a test copy of
 // the search engine. Expectations come from the original lists of owners/usages.
+import { applyFilters, openFilters } from './test-search.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chromium } from 'playwright';
@@ -418,9 +419,13 @@ async function checkOffline(page,base) {
   assert.ok(await page.locator('#side').isHidden());
   assert.equal(await page.locator('#side *').count(),0);
   assert.equal(await page.evaluate(()=>resultScope().total),size);
-  const q=page.locator('#q');
-  await q.fill('2020年');
-  await q.press('Enter');
+  await openFilters(page);
+  if (!await page.locator('#fxMore').evaluate(el=>el.open))
+    await page.locator('#fxMore summary').click();
+  const bounds = page.locator('[data-fx-range="year"]');
+  assert.equal(await bounds.count(),2);
+  for (const input of await bounds.all()) await input.fill('2020');
+  await applyFilters(page);
   const rows=page.locator('#side .treeRow[data-act^="go:movie_"]');
   assert.equal(await rows.count(),24);
   assert.equal(await cards.count(),24);

@@ -73,8 +73,7 @@ async function csvLookup(values, field, current) {
 
 function openCsvSearch() {
   const previous = draft.find(t => t.key === 'csv');
-  const pending = input.value.trim();
-  const base = mergeTerms(draft.filter(t => t.key !== 'csv'), pending ? typedTerms(pending) : []);
+  const base = barTerms().filter(t => t.key !== 'csv');
   const options = Object.entries(csvFields).map(([key, name]) =>
     '<option value="' + key + '">' + name + '</option>').join('');
   openPanel('csvDialog', head('CSV 批量检索') +
@@ -234,7 +233,7 @@ function openCsvSearch() {
     if (!term) return;
     const terms = mergeTerms(base, [term]), plan = vfPlan(terms);
     if (!plan || plan.error) {
-      error.textContent = plan?.error || '请核对搜索框中的其他条件。';
+      error.textContent = plan?.error || '请核对其他检索条件。';
       return;
     }
     closePanel();

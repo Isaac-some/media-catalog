@@ -20,6 +20,7 @@ const termKinds = {
   fmt: '格式',
   width: '宽度',
   height: '高度',
+  seasonTitle: '季名',
   episodeTitle: '集名',
   file: '原件',
   invalid: '未识别',
@@ -69,8 +70,6 @@ function termsFor(s) {
   if (s.fileId) add('file', s.fileId);
   // 资源页签只切换视图，不能变成下次搜索或打开筛选时的限定条件。
   if (!s.autoLevel && s.type !== '全部') add('type', s.type);
-  if (s.width) add('width', '宽度' + s.op + s.width);
-  if (s.height) add('height', '高度' + s.hOp + s.height);
   if (s.fmt) add('fmt', s.fmt.toUpperCase());
   a.push(...vfTerms(s));
   return normalizedTerms(uniqueTerms(a).map(t => {
@@ -172,7 +171,10 @@ function makeKeywordIndex() {
     });
     for (const n of w.deep) {
       if (!n.isNode) continue;
-      if (n.lv === 1) add('season', seasonText(n.num), n.num, w);
+      if (n.lv === 1) {
+        add('season', seasonText(n.num), n.num, w);
+        if (n.name && !showAliases(w).includes(n.name)) add('seasonTitle', n.name, n.key, w, {node:n, alias:[imdbOf(n).标题]});
+      }
       if (n.lv === 2) {
         add('episode', '第' + n.num + '集', n.num, w);
         if (n.name && !/^第\s*\d+\s*集$/.test(n.name))
@@ -225,8 +227,16 @@ function makeKeywordIndex() {
 }
 // 未指定字段的词从索引取全部文字候选。一个词命中多处取并集，追加条件再取交集。
 function textRows(value, matches = keywordIndex.match(qnorm(value))) {
-  return matches.filter((r) =>
-    ['show', 'person', 'role', 'episodeTitle', 'genre'].includes(r.key) || r.owners);
+  const key = qnorm(value);
+  return matches.filter(r => {
+    if (!['show', 'person', 'role', 'seasonTitle', 'episodeTitle', 'genre'].includes(r.key) && !r.owners) return false;
+    // 编号也在候选索引里，不能让片名「24」命中编号中包含 24 的所有人和作品。
+    if (!/\d/.test(key)) return true;
+    const names = r.key === 'show' ? showAliases(nodes[r.identity])
+      : r.node ? [r.node.name, imdbOf(r.node).标题]
+      : [r.name || r.text, ...(r.alias || []).filter(a => a !== r.staffId && a !== r.identity && !/^\d+$/.test(a))];
+    return names.some(name => qnorm(name).includes(key));
+  });
 }
 function compileWord(term, canOpenWork = false, inferActor = true) {
   if (term.key === 'csv') return { term, ...term.targets };
@@ -248,7 +258,7 @@ function wordTargets(rows) {
         if (!cast.has(id)) cast.set(id, []);
         cast.get(id).push(actor);
       }
-    } else if (row.key === 'episodeTitle') owners.add(row.identity);
+    } else if (row.key === 'episodeTitle' || row.key === 'seasonTitle') owners.add(row.identity);
     else for (const id of row.owners || row.refs) owners.add(id);
   }
   return { owners, cast, works };
@@ -261,10 +271,6 @@ function wordMatches(word, n, use) {
   if (owners.has(n.show.key) || owners.has(n.key) || (n.lv === 2 && owners.has(n.parent.key))) return true;
   return cast.get(n.show.key)?.some((actor) => actorMatch(n, use, actor)) || false;
 }
-const batchSize = 10;
-let termOptions = [],
-  showMoreTerms = null;
-let stagedPicker = null;
 function vfScope(terms) {
   const restricted = terms.length > 0;
   if (!restricted) return { restricted, scope: new Set() };
@@ -283,303 +289,4 @@ function vfScope(terms) {
       .map((w) => w.key),
   );
   return { restricted, scope, actorCount: actorUnion(s) ? 1 : s.actorNames.length };
-}
-function addTerm(pre = null, only = '') {
-  stagedPicker = pre;
-  const before = pre || baseTerms();
-  const existing = new Set(before.map(termId));
-  const { scope, restricted, actorCount = 0 } = vfScope(before);
-  const valid = (t) =>
-    !existing.has(termId(t)) &&
-    (t.key !== 'guest' || actorCount > 0) &&
-    (t.key !== 'sameEpisode' || actorCount > 1);
-  const overlap = (r) => (restricted && r.refs ? [...r.refs].filter((id) => scope.has(id)).length : 0);
-  const fields = ['person', 'show', 'role', 'episodeTitle', 'file'];
-  const button = (t, tip, isResult = false) => {
-    const pos = termOptions.push(t) - 1;
-    const prior = singleTerm.has(t.key) && before.find((b) => b.key === t.key);
-    const hint = prior ? '替换「' + prior.text + '」' : tip || describe(t);
-    const body = isResult
-      ? '<small>' +
-        termKinds[t.key] +
-        '</small><strong>' +
-        esc(t.text) +
-        '</strong><span>' +
-        esc(tip || '') +
-        '</span>' +
-        ic('Plus', 15)
-      : esc(t.text);
-    return btn(
-      'termChoice:' + pos,
-      body,
-      'termChoice' + (isResult ? ' termResult' : ''),
-      t.text,
-      'title="' + esc(hint) + '" data-field="' + t.key + '" data-id="' + esc(t.identity ?? t.text) + '"',
-    );
-  };
-  openPanel(
-    'pop termPop',
-    head(
-      only ? '搜索' + (termKinds[only] || { director: '导演', company: '制作公司' }[only]) : '添加检索条件',
-    ) +
-      '<div class="mBody">' +
-      (before.length
-        ? '<div class="termBefore">已选条件　' +
-          before.map((t) => '<span>' + esc(describe(t)) + '</span>').join('') +
-          '</div>'
-        : '') +
-      '<label class="termField">' +
-      ic('Search', 18) +
-      '<input id="termInput" aria-label="搜索条件" autocomplete="off" placeholder="输入演员、片名、角色、集名或编号"></label><div id="termOptions" aria-live="polite"></div></div>',
-  );
-  const input = $('#termInput'),
-    options = $('#termOptions');
-  if (only) input.placeholder = only === 'person' ? '输入演员姓名、原名或编号' : '输入部分名称或编号';
-  let focus = 0,
-    matched = [],
-    limit = batchSize,
-    composingWord = false;
-  function home() {
-    const group = (label, items) =>
-      items.length
-        ? '<div class="termRow"><b>' +
-          label +
-          '</b><div>' +
-          items.map((t) => button(t)).join('') +
-          '</div></div>'
-        : '';
-    const values = (k) => (keywordIndex.groups.get(k) || []).filter(valid);
-    const nearby = (k) =>
-      values(k)
-        .filter((t) => !restricted || overlap(t))
-        .sort((a, b) => overlap(b) - overlap(a) || b.refs.size - a.refs.size)
-        .slice(0, 5);
-
-    const example = actorMode()
-      ? '输入姓名可查合作演员，输入片名可查关联作品。'
-      : '输入名称查找库内词条，或直接选择下方条件。';
-    return (
-      '<div class="termHint">' +
-      example +
-      '</div>' +
-      group('素材类型', values('type')) +
-      group('题材', values('genre')) +
-      group('清晰度', values('quality')) +
-      group('特殊格式', values('edition')) +
-      group('名单', values('guest')) +
-      group('首播年份', values('year').slice(0, 6)) +
-      group('季号', values('season').slice(0, 6)) +
-      group('集号', values('episode').slice(0, 5)) +
-      group('格式', values('fmt')) +
-      '<form id="numericTerm"><select id="sizeKind" aria-label="数值类型"><option value="width">宽度</option><option value="height">高度</option><option value="year">首播年份</option></select><select aria-label="比较方式" id="sizeOp"><option>≥</option><option>≤</option><option>=</option><option>&gt;</option><option>&lt;</option></select><input id="sizeValue" type="number" required min="1" step="1" placeholder="像素" aria-label="筛选数值"><button class="primary" type="submit">添加</button></form>'
-    );
-  }
-  function showResults(more = false) {
-    const old = more ? options.scrollTop : 0;
-    termOptions = [];
-    const rows = matched
-      .slice(0, limit)
-      .map((t) => {
-        let detail = t.detail || '';
-        const prior = singleTerm.has(t.key) && before.find((b) => b.key === t.key);
-        if (prior) detail = '替换「' + prior.text + '」';
-        else if (t.key === 'person') {
-          const shared = overlap(t);
-          detail =
-            (shared ? (actorMode() ? '同剧 ' : '关联 ') + shared + ' 部 · ' : '') +
-            [...t.refs]
-              .sort((a, b) => Number(scope.has(b)) - Number(scope.has(a)))
-              .slice(0, 2)
-              .map((k) => nodes[k].name)
-              .join('、');
-          if (peopleByName.get(t.text)?.size > 1) detail += ' · 编号 ' + t.identity;
-        }
-        return button(t, detail, true);
-      })
-      .join('');
-    const header =
-      '<div class="matchHead"><b>匹配词条</b><span>' +
-      (restricted ? '优先显示与已选条件有关的词条' : '选择词条后加入当前检索') +
-      '</span></div>';
-    options.innerHTML =
-      header +
-      rows +
-      (limit < matched.length || remoteMore
-        ? btn('termMore', '加载更多' + ic('ChevronDown', 14), 'moreWords')
-        : '');
-    options.scrollTop = old;
-    $$('.termResult')[focus]?.classList.add('active');
-  }
-  let req,
-    remoteMore = false,
-    offset = 0,
-    running = false;
-  const remote = window.catalogApi && fields.includes(only);
-  async function nextPage(reset) {
-    if (!input.isConnected || running) return;
-    req = new AbortController();
-    const { signal } = req;
-    running = true;
-    try {
-      do {
-        const params = new URLSearchParams({ q: input.value.trim(), field: only, limit: batchSize, offset });
-        if (restricted && scope.size) params.set('works', [...scope].slice(0, 200).join(','));
-        const response = await fetch('./api/suggest?' + params, { signal });
-        if (!response.ok) throw Error('词条查询暂不可用');
-        const data = await response.json();
-        if (signal.aborted || !input.isConnected) return;
-        offset += data.items.length;
-        remoteMore = data.hasMore;
-        matched.push(
-          ...data.items
-            .map((t) => ({ ...t, refs: new Set(t.refs), node: t.nodeKey ? nodes[t.nodeKey] : undefined }))
-            .filter(valid),
-        );
-      } while (!matched.length && remoteMore);
-      if (matched.length) showResults(!reset);
-      else options.innerHTML = '<p class="noWord">没有匹配的新词条，已选条件会保留。</p>';
-    } catch (e) {
-      if (!signal.aborted) options.innerHTML = '<p class="noWord">词条查询未完成，请重新输入。</p>';
-    } finally {
-      if (!signal.aborted) running = false;
-    }
-  }
-  showMoreTerms = async () => {
-    if (!modal.open || !input.isConnected || running || (!remoteMore && limit >= matched.length)) return;
-    focus = Math.min(limit, matched.length);
-    limit += batchSize;
-    if (remoteMore) await nextPage(false);
-    else showResults(true);
-    $$('.termResult')[focus]?.scrollIntoView({ block: 'nearest' });
-  };
-  function refresh() {
-    req?.abort();
-    running = false;
-    remoteMore = false;
-    offset = 0;
-    limit = batchSize;
-    focus = 0;
-    termOptions = [];
-    matched = [];
-    options.scrollTop = 0;
-    const word = input.value.trim(),
-      key = qnorm(word);
-    if (!word) {
-      if (only) {
-        options.innerHTML = '<p class="noWord">输入关键词查找，已选条件会保留。每次显示 10 条候选。</p>';
-        return;
-      }
-      options.innerHTML = home();
-      const kind = $('#sizeKind'),
-        value = $('#sizeValue'),
-        op = $('#sizeOp');
-      kind.onchange = () => {
-        const year = kind.value === 'year';
-        op.hidden = year;
-        op.disabled = year;
-        value.placeholder = year ? '年份' : '像素';
-        value.value = '';
-        value.min = year ? 1000 : 1;
-        value.max = year ? 9999 : 2147483647;
-      };
-      $('#numericTerm').onsubmit = (e) => {
-        e.preventDefault();
-        const k = kind.value,
-          v = +value.value;
-        const term = { key: k, text: k === 'year' ? v + '年' : termKinds[k] + op.value + v };
-        closePanel();
-        if (stagedPicker) {
-          draft = mergeTerms(before, [term]);
-          input.value = '';
-          stayInBar();
-        } else searchTerms(mergeTerms(before, [term]));
-      };
-      return;
-    }
-    if (remote) {
-      options.innerHTML = '<p class="noWord">正在查找…</p>';
-      return nextPage(true);
-    }
-    const priority = (t) => {
-      const i = fields.indexOf(t.key);
-      return i < 0 ? fields.length : i;
-    };
-    matched = keywordIndex
-      .match(key)
-      .filter((t) => valid(t) && (!only || t.key === only || t.field === only))
-      .map((t) => ({
-        t,
-        n: overlap(t),
-        exact: t.forms.includes(key),
-        prefix: t.forms.some((f) => f.startsWith(key)),
-      }))
-      .sort(
-        (a, b) =>
-          Number(b.exact) - Number(a.exact) ||
-          Number(!!b.n) - Number(!!a.n) ||
-          priority(a.t) - priority(b.t) ||
-          b.n - a.n ||
-          Number(b.prefix) - Number(a.prefix) ||
-          compareTerms(a.t.text, b.t.text),
-      )
-      .map((o) => o.t);
-    if (!only && /^(?:宽|高[度≥≤=<>0-9]|第|[\d０-９])/.test(word)) {
-      const plan = actorQuery(word);
-      if (plan && !plan.error) {
-        const ts = termsFor(asView(plan, word)).filter(valid);
-        if (ts.length === 1 && ['width', 'height', 'year', 'season', 'episode'].includes(ts[0].key))
-          matched = [ts[0], ...matched.filter((t) => termId(t) !== termId(ts[0]))];
-      }
-    }
-    if (matched.length) showResults();
-    else
-      options.innerHTML =
-        '<p class="noWord">' +
-        (before.some((t) => qnorm(t.text) === key)
-          ? '已经选择这个条件。'
-          : word.includes('导演')
-            ? '请在「筛选」的更多作品条件中查找已采集的导演。'
-            : '没有匹配的词条。换个关键词试试，已选条件会保留。') +
-        '</p>';
-  }
-  input.addEventListener('compositionstart', () => {
-    composingWord = true;
-  });
-  input.addEventListener('compositionend', () => {
-    composingWord = false;
-    refresh();
-  });
-  input.oninput = () => {
-    if (!composingWord) refresh();
-  };
-  input.onkeydown = (e) => {
-    if (composingWord || e.isComposing || !termOptions.length || !input.value.trim()) return;
-    if (['ArrowDown', 'ArrowUp'].includes(e.key)) {
-      e.preventDefault();
-      if (e.key === 'ArrowDown' && focus === termOptions.length - 1 && (limit < matched.length || remoteMore))
-        return showMoreTerms();
-      focus = (focus + (e.key === 'ArrowDown' ? 1 : -1) + termOptions.length) % termOptions.length;
-      $$('.termChoice').forEach((b, i) => b.classList.toggle('active', i === focus));
-      $$('.termChoice')[focus]?.scrollIntoView({ block: 'nearest' });
-    } else if (e.key === 'Enter') {
-      e.preventDefault();
-      chooseTerm(focus);
-    }
-  };
-  refresh();
-  input.focus();
-}
-function chooseTerm(i) {
-  const t = termOptions[i];
-  if (!t) return;
-  if (stagedPicker) {
-    draft = chooseFor(stagedPicker, t);
-    closePanel();
-    input.value = '';
-    stayInBar();
-    return;
-  }
-  const next = chooseFor(termsFor(st), t);
-  closePanel();
-  searchTerms(next);
 }

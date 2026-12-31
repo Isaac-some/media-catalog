@@ -46,12 +46,23 @@ function updateResultKeys() {
 function selHere() {
   return [...resultKeys];
 }
+// 唯一一季在整剧的「全部」中代表整剧这一组。季页、单条资料和多季剧仍按真实归属选择。
+// 只改变入口指向的分组，不改变目录计数、文件归属或导出树。
+function pickGroup(x, b) {
+  if (st.mode !== 'A' && b.classList.contains('markPick')) return null;
+  if (x.lv === 1 && x.num > 0 && x.show.children.length === 1 &&
+      kindFor(st) === '全部' && !st.node?.lv && !st.direct) return x.show;
+  return x;
+}
+function pickName(x, b) {
+  return full(x) + (x.lv === 1 && pickGroup(x, b) === x.show ? '（单季剧，含整剧直属）' : '');
+}
 function selKeys(b) {
   const x = records[b.dataset.pick];
   if (x.isNode) {
     // 平铺/列表每行就是一条资料。目录、分组卡片、页头选择分组下的命中。
-    const leaf = st.mode !== 'A' && b.classList.contains('markPick');
-    return (leaf ? [x.key] : selBranch(x)).filter((key) => resultKeys.has(key));
+    const group = pickGroup(x, b);
+    return (group ? selBranch(group) : [x.key]).filter((key) => resultKeys.has(key));
   }
   const { owner, usage } = b.dataset;
   return uniq(
@@ -132,26 +143,23 @@ function selIcon(state) {
   return state === 'mixed' ? '<i class="selDash"></i>' : ic('Check', 13);
 }
 function pickStatus() {
-  const t = selTotals();
-  const size = t.count;
-  const trayControl = $('#tray');
   const scope = resultScope();
-  const other = st.picked.size > (scope.selected ? scope.keys.size : 0);
-  trayControl.innerHTML =
-    ic('ListChecks', 18) + '<span>' + (other ? '累计清单' : '已选清单') + '</span><b>' + nf(size) + '</b>';
-  trayControl.title = '累计勾选 ' + nf(t.docs) + ' 条资料、' + nf(t.files) + ' 份文件。';
   const action = $('#main [data-act="export"]');
   if (action) {
-    action.disabled = !scope.total;
-    action.title = !scope.total
-      ? '当前范围没有可导出的内容'
-      : scope.selected
-        ? '只导出本次在当前范围勾选的内容'
-        : st.searched
-          ? '未勾选，按当前分类平铺导出全部命中，包含未加载的结果'
-          : '未勾选，导出当前范围的全部资料和素材，包含其他页的内容';
-    action.innerHTML =
-      ic('Download', 16) + (scope.selected ? '导出已选' : st.searched ? '导出命中' : '导出全部') + ' (' + nf(scope.total) + ')';
+    const savedOnly = !scope.total && st.picked.size > 0;
+    const count = savedOnly ? selTotals().count : scope.total;
+    const label = savedOnly ? '查看累计清单' : scope.selected ? '导出已选' : st.searched ? '导出命中' : '导出全部';
+    action.disabled = !count;
+    action.title = savedOnly
+      ? '本次没有结果，查看其他范围已勾选的项目'
+      : !count
+        ? '当前范围没有可导出的内容'
+        : scope.selected
+          ? '只导出本次在当前范围勾选的内容'
+          : st.searched
+            ? '未勾选，按当前分类平铺导出全部命中，包含未加载的结果'
+            : '未勾选，导出当前范围的全部资料和素材，包含其他页的内容';
+    action.innerHTML = ic(savedOnly ? 'ListChecks' : 'Download', 16) + label + ' (' + nf(count) + ')';
   }
   const bulk = $('#main [data-act="selHere"]');
   if (bulk) {
@@ -191,7 +199,7 @@ function pickStatus() {
     b.classList.toggle('partial', some);
     b.setAttribute('aria-checked', state);
     b.setAttribute('aria-pressed', state);
-    const name = x.isNode ? full(x) : x.kind + ' ' + x.id;
+    const name = x.isNode ? pickName(x, b) : x.kind + ' ' + x.id;
     const title = x.isNode
       ? (yes ? '取消选择' : some ? '补选' : '选择') +
         name +
@@ -238,7 +246,7 @@ function togglePick(b) {
   selChange(keys, add);
   pickStatus();
   if (x.isNode && !modal.open) {
-    selToast((add ? '已选中' : '已取消') + full(x) + ' 的 ' + nf(selTotals(keys).count) + (st.searched ? ' 条命中' : ' 项内容'));
+    selToast((add ? '已选中' : '已取消') + pickName(x, b) + ' 的 ' + nf(selTotals(keys).count) + (st.searched ? ' 条命中' : ' 项内容'));
   }
 }
 // 直接命中的剧、季、集各占一行。仅用于说明文件归属的父级保存在共享资料中。

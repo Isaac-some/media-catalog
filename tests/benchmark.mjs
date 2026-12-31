@@ -29,7 +29,7 @@ try {
         const submit=text=>{
           input.value=text;
           input.dispatchEvent(new InputEvent('input',{bubbles:true}));
-          submitBar();
+          document.querySelector('#searchForm').requestSubmit();
           layoutNow();
         };
         const query=text=>{
@@ -43,8 +43,11 @@ try {
         for(let i=-1;i<rounds;i++){
           time('演员输入至结果布局',()=>query('张颂文'));check(shownHits.length,305);
           time('点海报至布局',()=>{selectKind('海报');layoutNow()});check(shownHits.length,40);
-          time('组合查询至布局',()=>query('张颂文 狂飙 第1季 第5集 正片 4K'));check(shownHits.length,1);
           time('无匹配词至布局',()=>query('找不到的作品abc'+i));check(shownHits.length,0);
+          time('组合筛选至布局',()=>{
+            searchTerms(typedTerms('张颂文 狂飙 第1季 第5集 正片 4K'));
+            layoutNow();
+          });check(shownHits.length,1);
           time('全部作品至布局',()=>{openShelf('all');layoutNow()});check(shownHits.length,6607);
           const pick=main.querySelector('.showCard [data-pick]');
           const toggle=()=>{pick.click();layoutNow()};

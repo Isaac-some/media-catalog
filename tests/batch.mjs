@@ -1,5 +1,6 @@
 // node tests/batch.mjs [site URL]. Without a URL, test the local development server.
 // Set LIVE_EMBEDS=1 to also report provider frame HTTP responses. Never start playback.
+import { applyFilters, openLookup, selectFilters } from './test-search.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
@@ -60,16 +61,24 @@ async function check(page, url) {
   }
   const open = async (w, field = 'name') => {
     const text = w[field];
-    await enter(text);
-    const candidate = page.locator('#inlineOptions [data-field="show"][data-id="'+w.key+'"]');
+    await click('home');
+    await openLookup(page,'show',text);
+    const candidate = page.locator('#preciseOptions button[data-field="show"][data-id="'+w.key+'"]');
+    await candidate.first().waitFor();
     assert.equal(await candidate.count(), 1, '词条缺失 '+text+' '+w.key);
     if (field === 'name') {
       if (w.name === '无耻之徒') assert.ok((await candidate.innerText()).includes(w.date.slice(0,4)));
       await candidate.click();
-      await page.locator('#commit').click();
+      await applyFilters(page);
     } else {
+      await page.locator('#modal [data-act=close]').click();
+      await enter(text);
       await input.press('Enter');
+      // 原名「24」还会匹配集号和其他作品的编号，不能假定目标总在第一页。
       const card = page.locator('#main [data-act="go:'+w.key+'"]').first();
+      const next = page.locator('#main [data-act="worksNext"]:visible:enabled').first();
+      for (let n=24; n<allKeys.length && !await card.isVisible() && await next.isVisible(); n+=24)
+        await next.click();
       if (await card.isVisible()) await card.click();
     }
     const hero = page.locator('#main .levelHero');
@@ -124,17 +133,20 @@ async function check(page, url) {
   await enter(duplicate[0].name);
   await input.press('Enter');
   for (const w of duplicate) assert.ok(await page.locator('#main [data-act="go:'+w.key+'"]').first().isVisible());
-  await enter('唐人街探案');
+  await click('home');
+  await openLookup(page,'show','唐人街探案');
   for (const [key,label] of [['tv_97317','电视剧'],['movie_373200','电影']]) {
-    assert.ok((await page.locator('#inlineOptions [data-field="show"][data-id="'+key+'"]').innerText()).includes(label));
+    assert.ok((await page.locator('#preciseOptions button[data-field="show"][data-id="'+key+'"]').innerText()).includes(label));
   }
+  await page.locator('#modal [data-act=close]').click();
+  await enter('唐人街探案');
   await input.press('Enter');
   assert.deepEqual((await page.locator('#main .showCard .goShow').evaluateAll(
     rows => rows.map(r => r.dataset.act))).sort(),
     ['go:movie_1357305','go:movie_373200','go:movie_505513','go:movie_602666','go:tv_97317']);
-  assert.equal(await page.locator('#queryTerms [data-field="keyword"]').textContent(),'关键词：唐人街探案');
-  await enter('片名：唐人街探案');
-  await input.press('Enter');
+  assert.equal(await input.inputValue(),'唐人街探案');
+  assert.deepEqual(await page.evaluate(()=>termsFor(st).map(t=>t.key)),['keyword']);
+  await selectFilters(page,'片名：唐人街探案');
   assert.deepEqual((await page.locator('#main .showCard .goShow').evaluateAll(
     rows => rows.map(r => r.dataset.act))).sort(), ['go:movie_373200','go:tv_97317']);
   await open(works.find(w => w.key === 'movie_238'));
@@ -261,8 +273,7 @@ async function check(page, url) {
     await click('selHere');
     console.log('✓',w.name,'资料、CSV 和伴随 JSON，片段仅一份，模拟地址与平台链接分离');
   }
-  await enter('张颂文 狂飙 第1季 第5集 正片 4K');
-  await input.press('Enter');
+  await selectFilters(page,'张颂文 狂飙 第1季 第5集 正片 4K');
   assert.equal(await page.locator('#main .resourceLine[data-asset="V0005"]').count(),1);
   assert.deepEqual(errors,[]);
   console.log('✓ 原有单集交叉查询，未发现站内请求或页面错误');

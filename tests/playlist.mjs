@@ -121,7 +121,7 @@ try {
   }
   // Search conditions constrain the result set. Tabs only change the visible subset.
   const tab = kind => page.locator('#main [data-act="kind:'+kind+'"]');
-  const types = page.locator('#queryTerms [data-field="type"]');
+  const types = page.locator('#appliedTerms [data-field="type"]');
   const catalog = ['电影','海报','背景图','预览片段'];
   async function checkScope(filters, visible = filters.length ? filters : catalog) {
     const allowed = filters.length ? filters : catalog;
@@ -141,7 +141,6 @@ try {
   await tab('全部').click();
   await checkScope(['预览片段']);
   await types.locator('svg').click();
-  await page.locator('#commit').click();
   await checkScope([]);
   for (const kind of ['海报','背景图']) {
     await tab(kind).click();
