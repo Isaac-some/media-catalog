@@ -12,13 +12,14 @@ function remapLogic(tree, mapFn) {
   return logicGroup(tree.op, tree.items.map(item => remapLogic(item, mapFn)));
 }
 
-function formatLogic(tree) {
+// Editing, the live preview and the result chips use the same grouping.
+function formatLogic(tree, label = String, symbol = String) {
   if (tree == null) return '';
-  if (typeof tree === 'number') return String(tree);
+  if (typeof tree === 'number') return label(tree);
   return tree.items.map(item => {
-    const text = formatLogic(item);
-    return item.op && item.op !== tree.op ? '(' + text + ')' : text;
-  }).join(tree.op === 'all' ? ' 且 ' : ' 或 ');
+    const text = formatLogic(item, label, symbol);
+    return item.op && item.op !== tree.op ? symbol('(') + text + symbol(')') : text;
+  }).join(' ' + symbol(tree.op === 'all' ? '且' : '或') + ' ');
 }
 
 function parseLogic(text, count) {

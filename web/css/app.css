@@ -4847,11 +4847,12 @@ dialog.vfPanel {
 .logicTools button {border-radius:4px;min-width:32px;height:28px;background:#edf3ff;color:#2454c8;font-weight:550}
 .logicTools button:disabled {background:#f4f6fa;color:#8997b0}
 .logicTools button:hover:not(:disabled), .filterNum:hover {background:#dbe7ff}
-#logicHelp {display:block;margin-top:7px;font-size:12px;color:var(--muted)}
+#logicHelp {display:block;margin-top:7px;font-size:12px;line-height:20px;color:var(--muted)}
 .filterLine {display:grid;grid-template-columns:28px minmax(0,1fr);align-items:start;gap:10px;margin-bottom:13px}
 .filterNum {margin-top:4px;height:28px;border-radius:6px;background:#eef3ff;color:#2453bc;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
-.logicSummary {font-size:13px;color:#224399;background:#eef3ff;border:1px solid #dae5ff;border-radius:5px;padding:4px 7px;overflow-wrap:anywhere;text-align:left}
-#appliedTerms .term strong {border-right:1px solid #b9cdfe;padding-right:5px;margin-right:6px}
+#logicPreview {color:#324a76;font-size:13px;line-height:20px;overflow-wrap:anywhere;max-height:80px;overflow:auto}
+#logicPreview:not(:empty) {margin-top:7px}
+#logicPreview:empty, #logicPreview:not(:empty) + #logicHelp {display:none}
 .filterSource {display:flex;align-items:center;gap:7px;padding:0 10px;min-height:36px;font-weight:500}
 .filterSource .ic {color:var(--muted)}
 #filters [data-select-field] small, #fieldList em {

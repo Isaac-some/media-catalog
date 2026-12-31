@@ -278,18 +278,27 @@ function vfPicker() {
     if (!plan || plan.error) throw Error(plan?.error || '请核对检索条件');
     return {result:[...parts,...extras],plan};
   }
+  const previewText = $('#logicPreview');
   function refreshCount() {
     clearTimeout(preview);
     error.textContent = '';
     count.textContent = '';
     preview = setTimeout(() => {
       if (!form.isConnected) return;
+      previewText.textContent = '';
       if ([...queries.values()].some(v => v.trim())) {
         count.textContent = '请从候选中选择';
         return;
       }
       try {
         const {plan} = currentTerms(false), view = asView(plan,'');
+        const {tree, rows:conditions} = plan.logicDraft;
+        if (conditions.length === lines.length) {
+          previewText.textContent = formatLogic(tree, n => {
+            const {kind,value} = termDisplay(conditions[n-1]);
+            return kind + '：' + value;
+          });
+        }
         count.innerHTML = '预计命中 <strong>'+nf(scopeMatches(view.node,view).length)+'</strong> 条';
       } catch (e) { error.textContent = e.message; }
     }, 100);
@@ -665,7 +674,7 @@ function vfPicker() {
       const order = $('#sort').value;
       closePanel();
       search(termText(result),plan,order);
-    } catch (err) { error.textContent = err.message; }
+    } catch (err) { previewText.textContent = ''; error.textContent = err.message; }
   };
   fxIndex();
   terms = terms.map(t=>{

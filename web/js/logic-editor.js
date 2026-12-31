@@ -34,10 +34,10 @@ function editQueryPlan(terms) {
 function logicControls() {
   return '<section class="logicEditor"><div class="logicTop"><label for="logicInput">条件关系</label>'+
     '<span id="logicMode"></span><button type="button" id="logicReset">恢复默认</button></div>'+
-    '<div class="logicEntry"><input id="logicInput" type="text" aria-describedby="logicHelp vfError" '+
+    '<div class="logicEntry"><input id="logicInput" type="text" aria-describedby="logicPreview logicHelp vfError" '+
     'spellcheck="false" placeholder="添加条件后自动生成，如 (1 或 2) 且 3">'+
     '<div class="logicTools">'+['且','或','(',')'].map(op=>'<button type="button" data-insert="'+op+'">'+op+'</button>').join('')+
-    '</div></div><small id="logicHelp">点下方编号可插入条件，选中关系符可替换。先算括号，再算「且」，最后算「或」。</small></section>';
+    '</div></div><div id="logicPreview" aria-live="polite"></div><small id="logicHelp">点下方编号可插入条件，选中关系符可替换。先算括号，再算「且」，最后算「或」。</small></section>';
 }
 
 function logicEditor() {

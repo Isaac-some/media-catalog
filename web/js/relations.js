@@ -61,7 +61,7 @@ function relationSelect(field, mode, label) {
 function groupedChips(terms, chip) {
   const html = [], groups = relationGroups(terms);
   for (const {field, indices, mode, configurable} of groups.values()) {
-    if (html.length) html.push('<span class="termBetween" title="不同字段需同时满足">且</span>');
+    if (html.length) html.push('<span class="termBetween" title="且 · 两侧条件同时满足">且</span>');
     const label = relationLabels[field] || termKinds[field];
     const grouped = groups.size > 1 && indices.length > 1 && mode === 'any';
     if (grouped) html.push('<span class="termBracket" aria-hidden="true">(</span>');

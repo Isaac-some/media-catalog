@@ -9,6 +9,25 @@ const showPopup = (on) => {
 function baseTerms() {
   return termsFor(st).filter(t => t.key !== 'invalid');
 }
+function termDisplay(t) {
+  let kind = filterFields.get(t.key)?.label || termKinds[t.key] || '关键词';
+  let value = t.text;
+  // 面板带回的区间和属性已经含有名称，展示时只保留一次。
+  if (t.key.startsWith('fx_') && value.includes(' · ')) {
+    const split = value.indexOf(' · ');
+    kind = value.slice(0, split);
+    value = value.slice(split + 3);
+  } else if ((t.key === 'width' || t.key === 'height') && value.startsWith(kind)) {
+    value = value.slice(kind.length);
+  }
+  return {kind,value};
+}
+function expressionChips({tree,rows,extras}, chip) {
+  // Use the original row for removal even when the expression changes its order.
+  const symbol = s => '<span class="' + (s==='(' || s===')' ? 'termBracket' : 'termBetween') + '">' + s + '</span>';
+  const expression = formatLogic(tree, n=>chip(rows[n-1]),symbol);
+  return expression + extras.map(chip).join('') + btn('editLogic','编辑关系','textBtn');
+}
 function syncBar() {
   draft = baseTerms();
   const words = draft.filter(t => t.key === 'keyword');
@@ -18,27 +37,17 @@ function syncBar() {
   // A lone keyword already appears in the input. Mixed queries need the full expression.
   if (!draft.length || (draft.length === 1 && words.length === 1)) return;
   const visible = [...words, ...draft.filter(t => t.key !== 'keyword')];
-  const chip = (t, number='') => {
-    let kind = termKinds[t.key] || '关键词';
-    let value = t.text;
-    // 面板带回的区间和属性已经含有名称，展示时只保留一次。
-    if (t.key.startsWith('fx_') && value.includes(' · ')) {
-      const split = value.indexOf(' · ');
-      kind = value.slice(0, split);
-      value = value.slice(split + 3);
-    } else if ((t.key === 'width' || t.key === 'height') && value.startsWith(kind)) {
-      value = value.slice(kind.length);
-    }
+  const chip = t => {
+    const {kind, value} = termDisplay(t);
     return btn(
       'draftRemove:' + draft.indexOf(t),
-      number + '<small>' + esc(kind) + '：</small><span>' + esc(value) + '</span>' + ic('X', 13),
+      '<small>' + esc(kind) + '：</small><span>' + esc(value) + '</span>' + ic('X', 13),
       'term',
       '移除' + kind + '「' + value + '」',
-      'data-field="' + t.key + '"',
+      'data-field="' + esc(t.key) + '"',
     );
   };
-  const chips = st.logicTest ? btn('editLogic',esc(formatLogic(st.logicDraft.tree)), 'logicSummary','编辑条件关系') +
-    draft.map((t,i)=>chip(t,logicExtra(t)?'':'<strong>'+(i+1)+'</strong>')).join('') : groupedChips(visible,t=>chip(t));
+  const chips = st.logicTest ? expressionChips(st.logicDraft,chip) : groupedChips(visible,chip);
   $('#appliedTerms').innerHTML = '<b>已用条件</b>' + chips + btn('draftReset', '清空重选', 'textBtn');
 }
 // 顶栏只产生文本。保留英文片名里的空格，字段限定仅从筛选或 CSV 进入。

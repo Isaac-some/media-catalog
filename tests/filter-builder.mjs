@@ -58,12 +58,20 @@ async function run(browser, url) {
   await open();
   const expression = '(1 或 2) 且 3';
   await logic.fill(expression);
+  const preview = panel.locator('#logicPreview');
+  await panel.locator('#filterCount strong').waitFor();
+  assert.ok(await preview.isVisible());
+  assert.equal((await preview.innerText()).replace(/\s+/g, ''), '(关键词：绝命毒师或演员：张颂文)且片名：狂飙');
   assert.ok(await apply() > 0, '括号内任一项命中后再限定片名，应保留张颂文参演的《狂飙》');
   const grouped = await keys();
   assert.ok(grouped.every(key => !keywordKeys.has(key)), '片名限制应排除绝命毒师');
-  assert.equal(await applied.locator('.logicSummary').innerText(), expression, '已用条件须展示完整组合');
-  assert.deepEqual(await applied.locator('.term strong').allInnerTexts(), ['1', '2', '3']);
-  await applied.locator('.logicSummary').click();
+  const visibleTerms = applied.locator('.term[data-field], .termBetween, .termBracket');
+  assert.deepEqual((await visibleTerms.allInnerTexts()).map(text => text.replace(/\s+/g, '')),
+    ['(', '关键词：绝命毒师', '或', '演员：张颂文', ')', '且', '片名：狂飙'], '已用条件须直接显示字段、值和组合关系');
+  assert.doesNotMatch(await applied.innerText(), /[123]/, '检索结果不再显示条件编号');
+  const edit = applied.locator('[data-act=editLogic]');
+  assert.equal(await edit.innerText(), '编辑关系');
+  await edit.click();
   assert.equal(await logic.inputValue(), expression);
   await panel.locator('[data-act=close]').click();
   await selectFilters(page, '演员：张颂文 片名：狂飙');
