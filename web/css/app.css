@@ -1320,6 +1320,10 @@ dd {
 .tab.muted:not(.on) {
   color: #8b98a9;
 }
+.tab:disabled {
+  opacity: 1;
+  pointer-events: auto;
+}
 .shows {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -2368,11 +2372,11 @@ dialog.castPop[open] {
   border: 0;
   min-width: 0;
   flex: 0 1 auto;
-  flex-wrap: wrap;
-  max-width: calc(100% - 338px);
-  max-height: 96px;
-  overflow: auto;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
   scrollbar-width: thin;
+  overscroll-behavior-inline: contain;
 }
 #queryTerms:empty {
   display: none;
@@ -2382,11 +2386,14 @@ dialog.castPop[open] {
   border-radius: 5px;
   font-size: 13px;
   line-height: 1;
-  padding: 0 7px 0 9px;
+  padding: 0 6px 0 8px;
   flex: none;
+  gap: 0;
   color: #2555cf;
-  max-width: 100%;
 }
+#queryTerms .term .ic { margin-left: 5px; }
+#queryTerms .term:focus-visible { outline-offset: -2px; }
+#queryTerms .term small, .demoTerms small { color: #506493; font-size: 12px; }
 #searchForm.markAll .term {
   background: #bfd4ff;
 }
@@ -2501,6 +2508,22 @@ dialog.castPop[open] {
 }
 #searchForm:focus-within #queryTerms {
   scroll-padding-right: 4px;
+}
+/* 多个条件先占满一行，保留完整的输入和搜索按钮。超出的词条可横向滚动。 */
+#searchForm:has(.term:nth-child(4)) { flex-wrap: wrap; }
+#queryTerms:has(.term:nth-child(4)) { order: -1; flex-basis: 100%; }
+@media (min-width: 1280px) and (max-width: 1430px) {
+  #searchForm:has(.term:nth-child(3):last-child) { padding-left: 8px; gap: 5px; }
+  #searchForm:has(.term:nth-child(3):last-child) .addTerm span { display: none; }
+  #searchForm:has(.term:nth-child(3):last-child) #q { min-width: 88px; flex-basis: 88px; }
+}
+@media (max-width: 1279px) {
+  #searchForm:has(.term:nth-child(2)) { flex-wrap: wrap; }
+  #queryTerms:has(.term:nth-child(2)) { order: -1; flex-basis: 100%; }
+}
+@media (max-width: 1060px) {
+  #searchForm.filled { flex-wrap: wrap; }
+  #queryTerms:not(:empty) { order: -1; flex-basis: 100%; }
 }
 @media (max-width: 1260px) {
   #searchForm {
@@ -4411,11 +4434,6 @@ body {
 #searchForm {
   margin-right: 26px;
 }
-#queryTerms .term span {
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  overflow: hidden;
-}
 .scopeContext {
   display: flex;
   align-items: center;
@@ -4999,12 +5017,13 @@ body {
   color: #54637a;
 }
 .demoTerms { display: flex; flex-wrap: wrap; gap: 6px; }
-.demoTerms span {
+.demoTerms > div {
   background: #eff4ff;
   border-radius: 5px;
   color: #234eaf;
   padding: 3px 8px;
   white-space: nowrap;
+  font-size: 13px;
 }
 .demoMatches, .demoNote { color: #53647d; }
 .demoMatches strong { display: block; color: var(--ink); margin-bottom: 2px; }

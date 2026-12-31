@@ -1,6 +1,8 @@
 'use strict';
 function emptyReason(total) {
   if (st.parseError) return esc(st.parseError);
+  const missing = st.words.find(w => w.term.unmatched);
+  if (missing) return '没有匹配的' + esc(termKinds[missing.term.key]) + '。可移除字段限制，直接输入关键词搜索。';
   if (st.complete) return '没有符合整剧或整季要求的正片。取消完整性筛选即可查看部分达标的集。';
   if (st.sameEpisode) return '没有一集的名单同时包含这些演员并符合其余条件。可切换到同剧查看。';
   if (verActive(st)) return '没有同一份正片同时满足这些条件。不会用其他版本替代。';
@@ -16,6 +18,8 @@ function emptyReason(total) {
     );
   if (actorMode() && !rosterList.length)
     return '没有同时符合这些条件的演员名单记录。请检查剧名、年份或同剧演员。';
+  if (!st.autoLevel && !available.length && (st.type !== '全部' || st.types.length))
+    return '当前条件下没有匹配的资源。可移除搜索框中的资源类型后重新搜索，或在「筛选」中修改分类。';
   if (vids.includes(kind) && !st.width && !st.height && !st.fmt)
     return '当前范围没有' + kind + '，可以切回「全部」查看已有资料和素材。';
   if (st.fileId) return '原件 ' + esc(st.fileId) + ' 不符合其他条件，请核对用途、归属或尺寸。';
@@ -81,7 +85,7 @@ function foot() {
   return (
     '<div class="footNote">' +
     ic('Info', 15) +
-    '<span>「全部」合并统计资料、图片和视频，按原件去重。同一原件有多种用途或归属时，各分类及各剧数量相加可能大于总数。</span></div>'
+    '<span>「全部」只统计符合当前条件的资料和素材。同一原件有多种用途或归属时，总数只计一次。</span></div>'
   );
 }
 function card(x, k = '', n = null) {

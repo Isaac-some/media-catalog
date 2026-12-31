@@ -52,7 +52,7 @@
       ? [x.show] : activeUses(x, view).map(u => u.node.show)));
     const labels = [...owners].map(w => sameName.has(w.name)
       ? w.name + '（' + (isMovie(w) ? '电影' : '剧') + ' ' + w.date.slice(0,4) + '）' : w.name);
-    const result = { labels, total:matches.length };
+    const result = { labels, total:matches.length, terms:termsFor(view) };
     summaries.set(q, result);
     return result;
   }
@@ -64,8 +64,15 @@
       ? '<details><summary>' + esc(names.slice(0,2).join('、')) + ' 等 ' + names.length + ' 部</summary>' +
         esc(names.slice(2).join('、')) + '</details>'
       : names.map(name => '<span>' + esc(name) + '</span>').join('、');
+    const chips = q.split(' ').map(word => {
+      // 保留片单中条件的顺序和简短片名，类别取自该行实际使用的检索条件。
+      const term = result?.terms.find(t => t.text === word || (t.key === 'show' && nodes[t.identity]?.name === word));
+      const kind = termKinds[term?.key] || '关键词';
+      const prefix = term?.key === 'width' || term?.key === 'height' ? '' : '<small>' + esc(kind) + '：</small>';
+      return '<div>' + prefix + '<span>' + esc(word) + '</span></div>';
+    });
     return '<div class="demoCase"><div class="demoTerms">' +
-      q.split(' ').map(t => '<span>' + esc(t) + '</span>').join('') +
+      chips.join('') +
       '</div><div class="demoMatches"><strong>' + count + '</strong>' + titles +
       '</div><div class="demoNote">' + esc(note) + '</div>' +
       '<button type="button" data-demo-query="' + esc(q) + '" aria-label="检索 ' + esc(q) + '"' +

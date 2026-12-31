@@ -96,8 +96,8 @@ function init() {
         return go(n, false, true);
       case 'quick': {
         let [key, k] = p.split(',');
+        if (excludedKind(k)) return;
         save();
-        if (st.type !== k) st.type = '全部';
         Object.assign(st, { raw: null, node: nodes[key], mode: 'B', tab: k, limit: 36 });
         st.expanded.add(key);
         return render();
@@ -124,7 +124,7 @@ function init() {
       case 'actor': {
         let t = fullCast.find((a) => a.id == p);
         closePanel();
-        return search(t.name);
+        return searchTerms([{ key: 'person', text: t.name }]);
       }
       case 'kind':
         return selectKind(p);

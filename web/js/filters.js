@@ -14,15 +14,29 @@ function vfTerms(s) {
   return ts.concat(fxTerms(s.fx));
 }
 function vfPlan(terms) {
-  const core = terms.filter((t) => !vfKeys.includes(t.key) && !t.key.startsWith('fx_'));
+  const isWord = (t) => t.key === 'keyword' || t.exactField || t.unmatched;
+  const words = [];
+  const core = terms.filter((t) => !isWord(t) && !vfKeys.includes(t.key) && !t.key.startsWith('fx_'));
   // 候选已携带作品标识，不能再用片名反查，否则同名剧、电影会串在一起。
   const isWork = (t) => t.key === 'show' && nodes[t.identity]?.lv === 0;
-  const titles = core.filter(isWork).map((t) => nodes[t.identity]),
-    people = core.filter((t) => t.key === 'person').map((t) => t.text),
-    q = termText(core.filter((t) => !isWork(t) && t.key !== 'person')),
-    p = core.length ? actorQuery(q, titles, people) : { ...clean(), ids: null };
+  const titles = core.filter(isWork).map((t) => nodes[t.identity]);
+  const people = [];
+  // 第一位演员决定集级范围，追加明确演员后仍要保留原来的先后顺序。
+  const canOpenWork = !titles.length && terms.filter(isWord).length === 1;
+  for (const term of terms) {
+    if (isWord(term)) {
+      const word = compileWord(term, canOpenWork);
+      if (word.person && core.some(t => t.key === 'person' && t.text === word.person)) continue;
+      words.push(word);
+      if (word.person) people.push(word.person);
+      if (word.title) titles.push(nodes[word.title]);
+    } else if (term.key === 'person') people.push(term.text);
+  }
+  const q = termText(core.filter((t) => !isWork(t) && t.key !== 'person'));
+  const p = core.length || titles.length || people.length ? actorQuery(q, titles, people) : { ...clean(), ids: null };
   if (!p || p.error) return p;
-  const list = (k) => uniq(terms.filter((t) => t.key === k).map((t) => t.text));
+  p.words = words;
+  const list = (k) => uniq(terms.filter((t) => !t.unmatched && t.key === k).map((t) => t.text));
   const types = list('type'),
     fmts = list('fmt').map((t) => t.toLowerCase());
   p.qualities = list('quality');

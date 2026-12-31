@@ -119,6 +119,46 @@ try {
     assert.equal(await panel.count(),0);
     await verify(q);
   }
+  // Search conditions constrain the result set. Tabs only change the visible subset.
+  const tab = kind => page.locator('#main [data-act="kind:'+kind+'"]');
+  const types = page.locator('#queryTerms [data-field="type"]');
+  const catalog = ['电影','海报','背景图','预览片段'];
+  async function checkScope(filters, visible = filters.length ? filters : catalog) {
+    const allowed = filters.length ? filters : catalog;
+    assert.deepEqual((await types.allTextContents()).sort(),filters.map(f=>'资源类型：'+f).sort());
+    for (const kind of ['全部', ...catalog]) {
+      const count = kind === '全部' ? allowed.length : Number(allowed.includes(kind));
+      assert.equal(await tab(kind).locator('small').innerText(),String(count),kind);
+      assert.equal(await tab(kind).isDisabled(),count === 0,kind);
+    }
+    assert.deepEqual(await page.evaluate(()=>shownHits.map(x=>x.kind).sort()),[...visible].sort());
+    assert.equal(await page.evaluate(()=>resultScope().total),visible.length);
+  }
+  await trigger.click();
+  await panel.locator('[data-demo-group="1"]').click();
+  await panel.locator('[data-demo-query="教父 马龙·白兰度 预览片段"]').click();
+  await checkScope(['预览片段']);
+  await tab('全部').click();
+  await checkScope(['预览片段']);
+  await types.locator('svg').click();
+  await page.locator('#commit').click();
+  await checkScope([]);
+  for (const kind of ['海报','背景图']) {
+    await tab(kind).click();
+    await checkScope([], [kind]);
+  }
+  await tab('全部').click();
+  await checkScope([]);
+  await page.locator('#main [data-act="filter"]').click();
+  const pair = ['海报','预览片段'];
+  for (const name of pair) await page.locator('#filters input[name="type"][value="'+name+'"]').check();
+  await page.locator('#filters button[type="submit"]').click();
+  await checkScope(pair);
+  await tab('海报').click();
+  await checkScope(pair, ['海报']);
+  await tab('全部').click();
+  await checkScope(pair);
+  console.log('✓ 教父单类型 1→1、移除后 4、双类型 2→1→2，分类切换保留检索条件和导出范围');
   assert.deepEqual(errors,[]);
   assert.deepEqual(media,[]);
   console.log('✓ 全部预览片段、交叉检索和零结果直达链接可用，浏览未请求播放器或视频');

@@ -130,6 +130,12 @@ async function check(page, url) {
   }
   await input.press('Enter');
   assert.deepEqual((await page.locator('#main .showCard .goShow').evaluateAll(
+    rows => rows.map(r => r.dataset.act))).sort(),
+    ['go:movie_1357305','go:movie_373200','go:movie_505513','go:movie_602666','go:tv_97317']);
+  assert.equal(await page.locator('#queryTerms [data-field="keyword"]').textContent(),'关键词：唐人街探案');
+  await enter('片名：唐人街探案');
+  await input.press('Enter');
+  assert.deepEqual((await page.locator('#main .showCard .goShow').evaluateAll(
     rows => rows.map(r => r.dataset.act))).sort(), ['go:movie_373200','go:tv_97317']);
   await open(works.find(w => w.key === 'movie_238'));
   await page.locator('.collectionLinks [data-act="jump:movie_240"]').click();

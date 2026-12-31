@@ -126,6 +126,7 @@ const clean = () => ({
   sameEpisode: false,
   fx: {},
   actorNames: [],
+  words: [],
   parseError: '',
   inventory: false,
   episodeAll: false,
@@ -195,7 +196,7 @@ function actorMatch(n, use, s) {
   if (!use) return matchesHere(n, s);
   if (use.kind === '人物照') return personHit(use, s);
   if (n.lv === 2) return scopeEligible(n, s);
-  return s.query.startsWith('shows=') &&
+  return hasActor(n.show, s.actorNames[0]) &&
     (sharedArtwork.has(use.kind) || (n.lv === 0 && use.kind === '预览片段'));
 }
 function inQuery(n, x, u, s = st) {
@@ -203,6 +204,7 @@ function inQuery(n, x, u, s = st) {
   if ((s.fileId && x.id !== s.fileId) || !matchesPart(n, s)) return false;
   if (s.year && w.date.slice(0, 4) !== s.year) return false;
   if (s.query && !matchesWork(w, s)) return false;
+  if (s.words.some((word) => !wordMatches(word, n, u))) return false;
   return !s.actorNames.length || s.inventory || actorMatch(n, u, s);
 }
 function eligible(x, u, s = st) {
@@ -259,6 +261,7 @@ function roster(s) {
   return works.filter(
     (w) =>
       fxWorkMatch(w, s.fx) &&
+      s.words.every(word => !word.works || word.works.has(w.key)) &&
       (!s.node || s.node.show === w) &&
       (!s.query || matchesWork(w, s)) &&
       (!s.year || w.date.startsWith(s.year)) &&
@@ -300,12 +303,11 @@ function poster(x) {
   return x.node.cover;
 }
 const pathFor = (x) => (x.isNode ? full(x) : full((activeUses(x)[0] || x.uses[0]).node));
-function getKinds(arr) {
-  const s = st.type === '全部' ? st : { ...st, type: '全部', tab: '全部' };
-  const set = s === st ? arr : scopeMatches(st.node, s);
+// 分类在已提交的结果内统计。只忽略当前浏览的页签，保留所有检索条件。
+function getKinds(matches, s = st) {
   const counts = Object.fromEntries(kinds.map((k) => [k, 0]));
-  counts['全部'] = set.length;
-  for (const x of set) {
+  counts['全部'] = matches.length;
+  for (const x of matches) {
     if (x.isNode) {
       counts[x.kind]++;
       continue;
@@ -323,7 +325,7 @@ function buildCounts() {
   verMemo.clear();
   available = scopeMatches(st.node);
   byKind = getKinds(available);
-  shownHits = sorted(st.tab === '全部' ? available : available.filter((x) => valid(x, st.node, st.tab)));
+  shownHits = sorted(st.tab === '全部' || st.tab === st.type ? available : available.filter((x) => valid(x, st.node, st.tab)));
   hitOrder = new Map(shownHits.map((x, i) => [x, i]));
   rosterList = actorMode()
     ? roster(st).filter(

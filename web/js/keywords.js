@@ -1,5 +1,6 @@
 'use strict';
 const termKinds = {
+  keyword: '关键词',
   quality: '清晰度',
   edition: '特殊格式',
   sameEpisode: '演员范围',
@@ -9,7 +10,7 @@ const termKinds = {
   genre: '题材',
   role: '角色',
   guest: '名单',
-  type: '类型',
+  type: '资源类型',
   season: '季号',
   episode: '集号',
   year: '年份',
@@ -41,23 +42,30 @@ function termsFor(s) {
       if (text) a.push({ key, text });
     },
     n = s.node;
-  for (const v of s.actorNames) add('person', v);
+  // 复用演员和作品的检索逻辑时，仍保留用户输入的原词和范围。
+  const inferred = s.words.find(w => w.title)?.title;
+  for (const v of s.actorNames) {
+    const word = s.words.find(w => w.person === v);
+    if (word) a.push(word.term);
+    else add('person', v);
+  }
+  for (const w of s.words) if (!w.person) a.push(w.term);
   if (s.zGroup === 'guest') add('guest', '客串');
   for (const v of s.subjects || []) {
     const w = nodes[v]?.lv === 0 ? nodes[v] : works.find((item) => item.name === v);
     if (w) {
-      if (!n) a.push(showTerm(w));
+      if (!n && inferred !== w.key) a.push(showTerm(w));
     } else add(lookupGenres.some(([, g]) => g === v) ? 'genre' : 'role', v);
   }
-  if (n) a.push(showTerm(n.show));
+  if (n && inferred !== n.show.key) a.push(showTerm(n.show));
   const sn = n?.lv === 2 ? n.parent.num : n?.lv === 1 ? n.num : s.seasonNo;
   const en = n?.lv === 2 ? n.num : s.episodeNo;
   if (sn != null && !(n && n.key === s.omitSeasonAt)) add('season', seasonText(sn));
   if (en != null) add('episode', '第' + en + '集');
   if (s.year) add('year', s.year + '年');
   if (s.fileId) add('file', s.fileId);
-  const type = kindFor(s);
-  if (type !== '全部' && !(s.autoLevel && type === '剧' && s.tab === '全部')) add('type', type);
+  // 资源页签只切换视图，不能变成下次搜索或打开筛选时的限定条件。
+  if (!s.autoLevel && s.type !== '全部') add('type', s.type);
   if (s.width) add('width', '宽度' + s.op + s.width);
   if (s.height) add('height', '高度' + s.hOp + s.height);
   if (s.fmt) add('fmt', s.fmt.toUpperCase());
@@ -78,13 +86,13 @@ function tags() {
     ? '<div class="terms">' + btn('remove:sort', esc(st.sort) + ic('X', 13), 'tag') + '</div>'
     : '';
 }
-function searchTerms(terms, sort = '默认顺序') {
+function searchTerms(terms, sort = '默认顺序', raw = termText(terms)) {
   const p = vfPlan(terms);
   if (!p || p.error) {
     selToast(p?.error || '请核对检索条件');
     return;
   }
-  search(termText(terms), p, sort);
+  search(raw, p, sort);
 }
 const singleTerm = new Set([
   'season',
@@ -123,10 +131,7 @@ function makeKeywordIndex() {
   add('type', '正片').alias = ['正篇'];
   add('type', '预告片').alias = ['预告'];
   if (!localCatalog) add('type', '预览片段').alias = ['片段', '在线播放', '预览'];
-  list(
-    'genre',
-    lookupGenres.map((v) => v[1]),
-  );
+  for (const w of works) for (const genre of w.genres) add('genre', genre, genre, w);
   list(
     'year',
     years.map((y) => y + '年'),
@@ -171,7 +176,7 @@ function makeKeywordIndex() {
         const person = namesById.get(actorId(a)) || a.name;
         const actor = add('person', person, actorId(a), w, { alias: [actorId(a)] });
         if (!actor) continue;
-        for (const alias of [a.name, a.en]) {
+        for (const alias of [a.name, a.en, a.name.replace(/（编号 [^）]+）$/, '')]) {
           if (alias && !actor.alias.includes(alias)) actor.alias.push(alias);
         }
         if (a.role?.trim() && qnorm(a.role).length) {
@@ -208,6 +213,39 @@ function makeKeywordIndex() {
     },
   };
 }
+// 未指定字段的词从索引取全部文字候选。一个词命中多处取并集，追加条件再取交集。
+function textRows(value, matches = keywordIndex.match(qnorm(value))) {
+  return matches.filter((r) =>
+    ['show', 'person', 'role', 'episodeTitle', 'genre'].includes(r.key) || r.owners);
+}
+function compileWord(term, canOpenWork = false) {
+  const rows = term.unmatched ? [] : term.exactField
+    ? textRows(term.text).filter(t => t.key === term.key && t.forms.includes(qnorm(term.text)))
+    : textRows(term.text);
+  // 唯一匹配时仍提供人物片单或作品详情。其余情况使用下方的多字段归属。
+  if (rows.length === 1 && rows[0].key === 'person') return { term, person: rows[0].text };
+  if (canOpenWork && rows.length === 1 && rows[0].key === 'show') return { term, title: rows[0].identity };
+  const owners = new Set(), cast = new Map(), works = new Set();
+  for (const row of rows) {
+    for (const id of row.refs) works.add(id);
+    if (row.key === 'person') {
+      const actor = { actorNames: [row.text] };
+      for (const id of row.refs) {
+        if (!cast.has(id)) cast.set(id, []);
+        cast.get(id).push(actor);
+      }
+    } else if (row.key === 'episodeTitle') owners.add(row.identity);
+    else for (const id of row.owners || row.refs) owners.add(id);
+  }
+  return { term, owners, cast, works };
+}
+function wordMatches(word, n, use) {
+  // 唯一人名或片名已经交给作品和演员条件，不能再次放宽。
+  if (word.person || word.title) return true;
+  const { owners, cast } = word;
+  if (owners.has(n.show.key) || owners.has(n.key) || (n.lv === 2 && owners.has(n.parent.key))) return true;
+  return cast.get(n.show.key)?.some((actor) => actorMatch(n, use, actor)) || false;
+}
 const batchSize = 10;
 let termOptions = [],
   showMoreTerms = null;
@@ -229,17 +267,17 @@ function vfScope(terms) {
       )
       .map((w) => w.key),
   );
-  return { restricted, scope };
+  return { restricted, scope, actorCount: s.actorNames.length };
 }
 function addTerm(pre = null, only = '') {
   stagedPicker = pre;
   const before = pre || baseTerms();
   const existing = new Set(before.map(termId));
+  const { scope, restricted, actorCount = 0 } = vfScope(before);
   const valid = (t) =>
     !existing.has(termId(t)) &&
-    (t.key !== 'guest' || before.some((b) => b.key === 'person')) &&
-    (t.key !== 'sameEpisode' || before.filter((b) => b.key === 'person').length > 1);
-  const { scope, restricted } = vfScope(before);
+    (t.key !== 'guest' || actorCount > 0) &&
+    (t.key !== 'sameEpisode' || actorCount > 1);
   const overlap = (r) => (restricted && r.refs ? [...r.refs].filter((id) => scope.has(id)).length : 0);
   const fields = ['person', 'show', 'role', 'episodeTitle', 'file'];
   const button = (t, tip, isResult = false) => {
@@ -272,7 +310,7 @@ function addTerm(pre = null, only = '') {
       '<div class="mBody">' +
       (before.length
         ? '<div class="termBefore">已选条件　' +
-          before.map((t) => '<span>' + esc(t.text) + '</span>').join('') +
+          before.map((t) => '<span>' + esc(describe(t)) + '</span>').join('') +
           '</div>'
         : '') +
       '<label class="termField">' +

@@ -19,7 +19,7 @@
     "test:proofs": "node tests/proofs.mjs --bridge",
     "benchmark": "node tests/benchmark.mjs",
     "check": "npm test && npm run test:properties && npm run build && npm run test:e2e && npm run test:batch && npm run test:clips && npm run test:interaction",
-    "test:interaction": "node tests/cover-art.mjs && node tests/export-fields.mjs && node tests/playlist.mjs && node tests/public-demo.mjs",
+    "test:interaction": "node tests/cover-art.mjs && node tests/export-fields.mjs && node tests/playlist.mjs && node tests/field-search.mjs && node tests/public-demo.mjs",
     "test:local": "node tests/local-features.mjs"
   },
   "devDependencies": {

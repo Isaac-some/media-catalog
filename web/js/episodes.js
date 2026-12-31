@@ -37,14 +37,19 @@ function videoQueue(x) {
   if (st.node?.lv === 2 || st.fmt === 'mp4' || (st.mode !== 'A' && kindFor(st) !== '集')) return q;
   return q.filter((y) => y.kind === x.kind && y.node.show === x.node.show);
 }
+function excludedKind(k) {
+  return k !== '全部' && !st.autoLevel &&
+    ((st.type !== '全部' && k !== st.type) || (st.types.length > 0 && !st.types.includes(k)));
+}
 function mediaTabs() {
-  const chosen = kindFor(st);
+  const chosen = st.tab;
   return (
     '<div class="tabs" aria-label="按资源类型查看">' +
     displayKinds
       .map((k) => {
         const on = k === chosen,
-          num = byKind[k];
+          num = byKind[k],
+          excluded = excludedKind(k);
         return btn(
           'kind:' + k,
           k +
@@ -54,8 +59,8 @@ function mediaTabs() {
             (on ? '<strong>' + nf(num) + '</strong>' : nf(num)) +
             '</small>',
           'tab' + (on ? ' on' : '') + (num ? '' : ' muted'),
-          k + ' ' + num,
-          'aria-pressed="' + on + '"',
+          excluded ? '当前检索未包含' + k + '，可在搜索框或筛选中修改资源类型' : k + ' ' + num,
+          'aria-pressed="' + on + '"' + (excluded ? ' disabled' : ''),
         );
       })
       .join('') +
@@ -63,14 +68,16 @@ function mediaTabs() {
   );
 }
 function selectKind(k) {
-  if (kindFor(st) === k && !(k === '全部' && st.autoLevel)) return;
+  if (excludedKind(k) || (st.tab === k && !(k === '全部' && st.autoLevel))) return;
   save();
   st.raw = null;
-  st.type = '全部';
-  st.types = [];
+  if (st.autoLevel) {
+    st.type = '全部';
+    st.types = [];
+    st.autoLevel = false;
+  }
   st.tab = k;
   st.workPage = 0;
-  st.autoLevel = false;
   st.limit = k === '集' ? 60 : 36;
   if (vids.includes(k) && !st.direct && st.node?.lv !== 2) st.mode = 'B';
   if (k === '集') st.mode = 'A';

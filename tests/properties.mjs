@@ -152,7 +152,11 @@ async function checkCatalog(seed) {
         same(hitIds(query(queryText)),expected,'cast + category equivalent',queryText);
       }
       const terms = [{key:'person',text:name},{key:'type',text:kind}];
-      same(hitIds(asView(vfPlan(terms),'')),expected,'token selection equivalent',[name,kind]);
+      const view = asView(vfPlan(terms),'');
+      same(hitIds(view),expected,'token selection equivalent',[name,kind]);
+      const badges = getKinds(scopeMatches(view.node,view),view);
+      expect(Object.entries(badges).every(([k,n]) => n === (k===kind || k==='全部' ? expected.size : 0)),
+        'explicit resource type limits every category count',[name,kind,badges]);
       expect([...expected].every(id=>ids.has(id)),'adding a category only narrows',[name,kind]);
     }
   }

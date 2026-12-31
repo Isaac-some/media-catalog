@@ -67,7 +67,7 @@ if (!localCatalog) {
     ['season', '张颂文 狂飙 第1季'],
   ]);
   const query = params.get('q')?.trim();
-  if (query && query.length <= 180) search(query);
+  if (query && query.length <= 180) searchTerms(typedTerms(query), '默认顺序', query);
   else if (work?.lv === 0) go(work, false, true);
   else if (demos.has(example)) search(demos.get(example));
 }
